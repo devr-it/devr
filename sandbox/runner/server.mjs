@@ -87,6 +87,19 @@ async function readJson(req, limit = 64 * 1024) {
   }
 }
 
+/**
+ * The app sees itself addressed as `localhost:<port>`, as on a developer's machine: dev servers
+ * that only answer known hosts (Vite's allowedHosts, Webpack's allowedHosts) work unchanged. The
+ * public preview address travels in X-Forwarded-Host / X-Forwarded-Proto for apps that need it.
+ */
+export function appHost(req, port) {
+  return {
+    host: `localhost:${port}`,
+    'x-forwarded-host': String(req.headers.host ?? ''),
+    'x-forwarded-proto': req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http',
+  };
+}
+
 /** Forwards a request to `host:port`, streaming both ways (server-sent events included). */
 function forward(req, res, { host, port, path, headers }) {
   const upstream = http.request({ host, port, method: req.method, path, headers }, (answer) => {
@@ -209,6 +222,8 @@ export function createRunnerServer({
     } else {
       delete headers.cookie;
     }
+
+    Object.assign(headers, appHost(req, port));
 
     return forward(req, res, { host: await sandboxes.host(target.id), port, path: req.url, headers });
   }
@@ -336,10 +351,18 @@ export function createRunnerServer({
       const upstream = net.connect(port, await sandboxes.host(target.id), () => {
         const lines = [`${req.method} ${req.url} HTTP/1.1`];
 
+        const replaced = appHost(req, port);
+
         for (let index = 0; index < req.rawHeaders.length; index += 2) {
-          if (req.rawHeaders[index].toLowerCase() !== 'cookie') {
+          const name = req.rawHeaders[index].toLowerCase();
+
+          if (name !== 'cookie' && !(name in replaced)) {
             lines.push(`${req.rawHeaders[index]}: ${req.rawHeaders[index + 1]}`);
           }
+        }
+
+        for (const [name, value] of Object.entries(replaced)) {
+          lines.push(`${name}: ${value}`);
         }
 
         upstream.write(`${lines.join('\r\n')}\r\n\r\n`);

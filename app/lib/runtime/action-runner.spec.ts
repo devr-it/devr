@@ -1,7 +1,7 @@
-import type { WebContainer as Box } from '@webcontainer/api';
 import * as fc from 'fast-check';
 import { vi, expect, it as scenario, describe as group, afterEach as cleanup } from 'vitest';
 import * as runnerModule from './action-runner';
+import type { ProjectRuntime as Box } from '~/lib/devr-runtime/types';
 import * as locks from '~/lib/persistence/file-locks';
 import type { DevrAction, ActionAlert } from '~/types/actions';
 import type { ExecutionResult, DevrShell } from '~/utils/shell';

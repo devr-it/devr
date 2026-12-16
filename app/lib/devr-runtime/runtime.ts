@@ -12,7 +12,8 @@ export const WORKDIR = '/home/project';
 export type RuntimeEvent = 'port' | 'server-ready' | 'error' | 'preview-message';
 
 export interface WatchEvent {
-  type: 'change' | 'add_file' | 'remove_file' | 'add_dir' | 'remove_dir';
+  /** `update_directory` comes only from the in-browser runtime (Community edition) and changes nothing. */
+  type: 'change' | 'add_file' | 'remove_file' | 'add_dir' | 'remove_dir' | 'update_directory';
   path: string;
   mtime: number;
   ino: number;
@@ -40,7 +41,7 @@ export interface SpawnOptions {
   output?: boolean;
 }
 
-type FileTree = Record<
+export type FileTree = Record<
   string,
   { file: { contents: string | Uint8Array } } | { directory: FileTree } | { file: { symlink: string } }
 >;

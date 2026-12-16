@@ -9,7 +9,7 @@ import {
 } from './qa-data';
 
 /*
- * A fake WebContainer file system (paths → bytes) and a fake dev server that
+ * A fake project-runtime file system (paths → bytes) and a fake dev server that
  * holds the PGlite folder open while it runs, so the tests catch any copy or
  * swap made while the database is in use.
  */

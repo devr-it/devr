@@ -1,6 +1,6 @@
-import type * as WC from '@webcontainer/api';
 import { vi, it, expect, describe, afterEach, beforeEach } from 'vitest';
 import { type FileMap, FilesStore } from './files';
+import type * as WC from '~/lib/devr-runtime/types';
 import * as lockStore from '~/lib/persistence/file-locks';
 
 /*
@@ -30,7 +30,7 @@ class Rig {
         this.#listener = cb;
       },
     },
-  } as unknown as WC.WebContainer;
+  } as unknown as WC.ProjectRuntime;
 
   push(...events: WC.PathWatcherEvent[]) {
     this.#listener(events);
@@ -49,7 +49,7 @@ class Rig {
   }
 }
 
-const neverBoots = () => new FilesStore(new Promise<WC.WebContainer>(() => undefined));
+const neverBoots = () => new FilesStore(new Promise<WC.ProjectRuntime>(() => undefined));
 
 function added(target: string, body?: string): WC.PathWatcherEvent {
   return body === undefined

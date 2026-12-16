@@ -1,45 +1,56 @@
-import { WebContainer as BrowserRuntime } from '@webcontainer/api';
-
-type WebContainer = BrowserRuntime;
+import { bootInBrowserRuntime } from '@devr/cloud/browser-runtime';
+import { atom } from 'nanostores';
 import { afterHydration } from './hydration';
+import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 import { withStudioOrigin } from '~/lib/team/qa-protocol';
-import { WORK_DIR_NAME as workdirName } from '~/utils/constants';
 import { cleanStackTrace as tidyStack } from '~/utils/stacktrace';
 
 /*
- * The one project runtime for this page. It boots after hydration: a Devr
- * Sandbox when the server offers them, otherwise the in-browser runtime.
- * Both values survive hot reloads so a code edit does not boot a second one.
+ * The one project runtime for this page, booted after hydration: the project's Devr Sandbox
+ * when the server has a sandbox runner and someone is signed in; otherwise, in the Community
+ * edition, the in-browser runtime. Devr Cloud has no in-browser runtime: there `runtimeUnavailable`
+ * says so and the preview explains it. Both values survive hot reloads so a code edit does not
+ * boot a second one.
  */
 
 const kept = import.meta.hot?.data as
-  { runtimeState?: { loaded: boolean }; runtime?: Promise<WebContainer> } | undefined;
+  { runtimeState?: { loaded: boolean }; runtime?: Promise<ProjectRuntime> } | undefined;
 
 /** `loaded` flips to true once the runtime is up and the preview script is installed. */
-export const webcontainerContext: { loaded: boolean } = kept?.runtimeState ?? { loaded: false };
+export const projectRuntimeState: { loaded: boolean } = kept?.runtimeState ?? { loaded: false };
 
 /** Never settles during server rendering. */
-export let webcontainer: Promise<WebContainer> = new Promise<WebContainer>(() => undefined);
+export let projectRuntime: Promise<ProjectRuntime> = new Promise<ProjectRuntime>(() => undefined);
 
 const PREVIEW_FAILURES: Record<string, string> = {
   PREVIEW_UNCAUGHT_EXCEPTION: 'Uncaught Exception',
   PREVIEW_UNHANDLED_REJECTION: 'Unhandled Promise Rejection',
 };
 
-async function startRuntime(): Promise<WebContainer> {
+/** True once it is known that this page has no project runtime (Devr Cloud, signed out). */
+export const runtimeUnavailable = atom(false);
+
+async function startRuntime(): Promise<ProjectRuntime> {
   await afterHydration();
 
   const sandbox = await import('~/lib/devr-runtime/boot');
 
   if (await sandbox.sandboxesEnabled()) {
-    return (await sandbox.bootDevrRuntime()) as unknown as WebContainer;
+    return sandbox.bootDevrRuntime();
   }
 
-  // forwardPreviewErrors: errors thrown inside preview iframes reach 'preview-message'.
-  return BrowserRuntime.boot({ coep: 'credentialless', workdirName, forwardPreviewErrors: true });
+  // Community edition without a sandbox runner: the in-browser runtime. Devr Cloud has none.
+  if (bootInBrowserRuntime) {
+    return bootInBrowserRuntime();
+  }
+
+  runtimeUnavailable.set(true);
+
+  // Nothing to run in: callers keep waiting rather than failing one by one.
+  return new Promise<ProjectRuntime>(() => undefined);
 }
 
-async function prepare(runtime: WebContainer): Promise<WebContainer> {
+async function prepare(runtime: ProjectRuntime): Promise<ProjectRuntime> {
   const { workbenchStore: workbench } = await import('~/lib/stores/workbench');
 
   // Injected into every preview; its QA agent only talks to this origin (see app/lib/team/qa-protocol.ts).
@@ -68,7 +79,7 @@ async function prepare(runtime: WebContainer): Promise<WebContainer> {
     });
   });
 
-  Object.assign(webcontainerContext, { loaded: true });
+  Object.assign(projectRuntimeState, { loaded: true });
 
   return runtime;
 }
@@ -76,15 +87,15 @@ async function prepare(runtime: WebContainer): Promise<WebContainer> {
 const inBrowser = !import.meta.env.SSR;
 
 if (inBrowser) {
-  webcontainer = kept?.runtime ?? startRuntime().then(prepare);
+  projectRuntime = kept?.runtime ?? startRuntime().then(prepare);
 }
 
 const hotData = import.meta.hot?.data;
 
 if (hotData) {
-  hotData.runtimeState = webcontainerContext;
+  hotData.runtimeState = projectRuntimeState;
 
   if (inBrowser) {
-    hotData.runtime = webcontainer;
+    hotData.runtime = projectRuntime;
   }
 }

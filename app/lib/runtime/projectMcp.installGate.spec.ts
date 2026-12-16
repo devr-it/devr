@@ -27,7 +27,7 @@ const rig = vi.hoisted(() => {
 
     runtimeModule() {
       const runtime = { workdir: '/home/project', spawn: this.spawn, fs: { readFile: this.read } };
-      return { webcontainer: Promise.resolve(runtime) };
+      return { projectRuntime: Promise.resolve(runtime) };
     },
 
     benchModule(makeAtom: <Value>(initial: Value) => unknown) {
@@ -50,7 +50,7 @@ const rig = vi.hoisted(() => {
   };
 });
 
-vi.mock('~/lib/webcontainer', () => rig.runtimeModule());
+vi.mock('~/lib/project-runtime', () => rig.runtimeModule());
 vi.mock('~/lib/persistence/useChatHistory', async () => ({ chatId: (await import('nanostores')).atom('gate-chat') }));
 vi.mock('~/lib/stores/workbench', async () => rig.benchModule((await import('nanostores')).atom));
 vi.mock('./ripgrepClient', () => ({ searchWithRipgrep: rig.search }));

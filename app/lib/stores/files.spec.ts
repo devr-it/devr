@@ -1,10 +1,10 @@
-import type * as WC from '@webcontainer/api';
 import * as fc from 'fast-check';
 import { vi, it, expect, describe, afterEach, beforeEach } from 'vitest';
 import { DELETED_PATHS_STORAGE_KEY as TOMBSTONE_KEY } from './deleted-paths';
 import { type FileMap, FilesStore } from './files';
+import type * as WC from '~/lib/devr-runtime/types';
 import * as locksDb from '~/lib/persistence/file-locks';
-import * as usage from '~/lib/webcontainer/workspace-usage';
+import * as usage from '~/lib/project-runtime/workspace-usage';
 
 const HOME = '/home/project';
 const inHome = (rel: string) => `${HOME}/${rel}`;
@@ -32,7 +32,7 @@ function makeSandbox(over: FsOverrides = {}) {
     hook.fire = cb;
   });
 
-  const container = { workdir: HOME, fs: fsCalls, internal: { watchPaths } } as unknown as WC.WebContainer;
+  const container = { workdir: HOME, fs: fsCalls, internal: { watchPaths } } as unknown as WC.ProjectRuntime;
 
   return { container, fsCalls, watchPaths, fire: (events: WC.PathWatcherEvent[]) => hook.fire?.(events) };
 }
@@ -43,7 +43,7 @@ async function settle() {
   }
 }
 
-async function openStore(container: WC.WebContainer, seed?: FileMap) {
+async function openStore(container: WC.ProjectRuntime, seed?: FileMap) {
   const tree = new FilesStore(Promise.resolve(container));
 
   if (seed) {
@@ -405,7 +405,7 @@ describe('FilesStore deletion', () => {
 
 describe('FilesStore.reset', () => {
   it('clears the map without waiting on a runtime that never arrives', async () => {
-    const tree = new FilesStore(new Promise<WC.WebContainer>(() => undefined));
+    const tree = new FilesStore(new Promise<WC.ProjectRuntime>(() => undefined));
     tree.files.set({ [inHome('a.js')]: doc('a') });
 
     await tree.reset({ clearContainer: false });

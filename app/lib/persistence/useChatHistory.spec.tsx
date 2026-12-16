@@ -84,7 +84,7 @@ vi.mock('./chatCache', () => env.cache);
 vi.mock('react-router', () => env.routerModule);
 vi.mock('react-toastify', () => ({ toast: env.notify }));
 vi.mock('~/utils/downloadBlob', () => ({ downloadBlob: env.saveFile }));
-vi.mock('~/lib/webcontainer', () => ({ webcontainer: Promise.resolve(env.container) }));
+vi.mock('~/lib/project-runtime', () => ({ projectRuntime: Promise.resolve(env.container) }));
 
 // The real workbench needs Vite's hot-reload context, so it is replaced by the parts the hook touches.
 vi.mock('~/lib/stores/workbench', async () => {

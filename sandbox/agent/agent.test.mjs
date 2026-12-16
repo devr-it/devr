@@ -294,3 +294,33 @@ test('a server only on 127.0.0.1 is forwarded; the forwarder does not keep the p
   );
   watcher.stop();
 });
+
+test('the loopback forwarder reaches a server listening only on ::1 (Vite under Node 18+)', async () => {
+  const { connectLoopback } = await import('./ports.mjs');
+  const { createServer } = await import('node:net');
+  const server = createServer((socket) => socket.end('hi from ::1'));
+  await new Promise((resolve) => server.listen(0, '::1', resolve));
+  const { port } = server.address();
+
+  const text = await new Promise((resolve, reject) => {
+    connectLoopback(port, (upstream) => {
+      if (!upstream) {
+        reject(new Error('not reached'));
+        return;
+      }
+
+      let got = '';
+      upstream.on('data', (chunk) => (got += chunk));
+      upstream.on('end', () => resolve(got));
+    });
+  });
+
+  server.close();
+  assert.equal(text, 'hi from ::1');
+});
+
+test('the loopback forwarder gives up cleanly when nothing listens', async () => {
+  const { connectLoopback } = await import('./ports.mjs');
+  const result = await new Promise((resolve) => connectLoopback(1, resolve));
+  assert.equal(result, null);
+});

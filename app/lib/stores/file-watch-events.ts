@@ -6,9 +6,9 @@
 // The client build aliases the bare buffer specifier to a browser shim.
 // eslint-disable-next-line unicorn/prefer-node-protocol
 import { Buffer } from 'buffer';
-import type { PathWatcherEvent } from '@webcontainer/api';
 import { getEncoding } from 'istextorbinary';
 import type { FileMap } from './files';
+import type { PathWatcherEvent } from '~/lib/devr-runtime/types';
 
 type Entry = NonNullable<FileMap[string]>;
 

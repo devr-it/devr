@@ -26,9 +26,9 @@ import toastCssUrl from 'react-toastify/dist/ReactToastify.css?url';
 import 'virtual:uno.css';
 import * as perfDebug from './components/debug/PerformanceMonitor';
 import * as perf from './lib/performance/metrics';
-import * as runtimeBoot from './lib/performance/webcontainer-optimizer';
+import * as runtimeBoot from './lib/performance/runtime-preboot';
+import * as hydration from './lib/project-runtime/hydration';
 import * as themes from './lib/stores/theme';
-import * as hydration from './lib/webcontainer/hydration';
 import appCssUrl from './styles/index.scss?url';
 import * as indent from './utils/stripIndent';
 import { FloatingAccountMenu } from '~/components/header/AccountMenu';
@@ -151,7 +151,7 @@ export function loader({ context }: LoaderFunctionArgs) {
 }
 
 /*
- * Pages that stand alone: no navigation rail and no background WebContainer
+ * Pages that stand alone: no navigation rail and no background project runtime
  * boot. That covers the public landing page, first-run setup, and public app
  * pages (remix and share links), which should stay light for visitors.
  */
@@ -248,7 +248,7 @@ export function Layout({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = activeTheme;
   }, [activeTheme]);
 
-  // Hydration is done; the in-browser runtime may now attach its frame (see lib/webcontainer).
+  // Hydration is done; the in-browser runtime may now attach its frame (see lib/projectRuntime).
   useEffect(() => {
     hydration.markHydrated();
   }, []);
@@ -313,7 +313,7 @@ function StudioApp() {
       return;
     }
 
-    runtimeBoot.prebootWebContainer();
+    runtimeBoot.prebootRuntime();
   }, [standalone]);
 
   // Layout is applied by React Router around this component; do not wrap it again here.

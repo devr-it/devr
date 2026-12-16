@@ -57,13 +57,47 @@ function containerAddresses() {
     .map((item) => item.address);
 }
 
+/**
+ * Connects to a loopback-only server, which may listen on 127.0.0.1 or on ::1 (Node 18+ resolves
+ * "localhost" to ::1 first, so Vite often ends up there). Tries IPv4, then IPv6.
+ */
+export function connectLoopback(port, done, hosts = ['127.0.0.1', '::1']) {
+  const [host, ...rest] = hosts;
+
+  if (!host) {
+    done(null);
+    return;
+  }
+
+  const upstream = net.connect(port, host);
+
+  const failed = () => {
+    upstream.destroy();
+    connectLoopback(port, done, rest);
+  };
+
+  upstream.once('error', failed);
+  upstream.once('connect', () => {
+    upstream.off('error', failed);
+    done(upstream);
+  });
+}
+
 function forward(port, addresses) {
   const servers = addresses.map((address) => {
     const server = net.createServer((socket) => {
-      const upstream = net.connect(port, '127.0.0.1');
-      socket.pipe(upstream).pipe(socket);
-      socket.on('error', () => upstream.destroy());
-      upstream.on('error', () => socket.destroy());
+      socket.on('error', () => undefined);
+      connectLoopback(port, (upstream) => {
+        if (!upstream) {
+          socket.destroy();
+          return;
+        }
+
+        socket.pipe(upstream).pipe(socket);
+        socket.on('error', () => upstream.destroy());
+        upstream.on('error', () => socket.destroy());
+        socket.on('close', () => upstream.destroy());
+      });
     });
     server.on('error', () => undefined);
     server.listen(port, address);

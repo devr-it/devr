@@ -1,7 +1,7 @@
-import { webcontainer } from '~/lib/webcontainer';
+import { projectRuntime } from '~/lib/project-runtime';
 
 /*
- * Builds the current project inside the WebContainer and collects the output
+ * Builds the current project inside the project's sandbox and collects the output
  * for publishing. Vite apps are built with relative asset URLs (--base=./) so
  * one build works under any address: the app host adds a <base> tag for the
  * app's Dev or Prod path when it serves the page.
@@ -30,7 +30,7 @@ export class BuildFailedError extends Error {
 const OUTPUT_DIRS = ['dist', 'build', 'out', '.output/public', 'public'];
 const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', '.vite', '.devr']);
 
-type Container = Awaited<typeof webcontainer>;
+type Container = Awaited<typeof projectRuntime>;
 
 /** Runs one command to completion, keeping everything it printed. */
 async function run(container: Container, command: string, args: string[]) {
@@ -104,7 +104,7 @@ async function collect(container: Container, root: string): Promise<BuildResult>
 }
 
 export async function buildForPublish(onStep: (step: string) => void): Promise<BuildResult> {
-  const box: Container = await webcontainer;
+  const box: Container = await projectRuntime;
 
   let pkg: { scripts?: Record<string, string>; dependencies?: object; devDependencies?: object } | null = null;
 

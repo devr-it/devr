@@ -39,9 +39,9 @@ vi.mock('~/lib/persistence', async () => {
   return { description: stores.atom<string | undefined>('untitled') };
 });
 
-vi.mock('~/lib/webcontainer', () => {
+vi.mock('~/lib/project-runtime', () => {
   const runtime = { workdir: world.root };
-  return { webcontainer: Promise.resolve(runtime), webcontainerContext: world.booted };
+  return { projectRuntime: Promise.resolve(runtime), projectRuntimeState: world.booted };
 });
 
 vi.mock('~/lib/runtime/action-runner', async () => {

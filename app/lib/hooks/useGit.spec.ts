@@ -35,8 +35,8 @@ vi.mock('isomorphic-git', () => ({ default: { clone: doubles.gitClone } }));
 vi.mock('isomorphic-git/http/web', () => ({ default: { request: 'fake-http' } }));
 vi.mock('react-toastify', () => ({ toast: { error: doubles.errorToast } }));
 vi.mock('~/lib/github/connection', () => ({ gitCredentialsFor: doubles.lookupCreds }));
-vi.mock('~/lib/webcontainer/workspace-usage', () => ({ markWorkspaceUsed: doubles.used }));
-vi.mock('~/lib/webcontainer', () => ({ webcontainer: doubles.runtime }));
+vi.mock('~/lib/project-runtime/workspace-usage', () => ({ markWorkspaceUsed: doubles.used }));
+vi.mock('~/lib/project-runtime', () => ({ projectRuntime: doubles.runtime }));
 
 const immediateRetry = { wait: () => Promise.resolve() };
 

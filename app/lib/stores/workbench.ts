@@ -23,9 +23,9 @@ import { firstFilePath, resolveProjectPath, toggleMember } from './project-paths
 import { TerminalStore as Terminals } from './terminal';
 import type * as Editor from '~/components/editor/codemirror/CodeMirrorEditor';
 import { description as projectTitle } from '~/lib/persistence';
+import { projectRuntime as runtimeReady, projectRuntimeState as runtimeStatus } from '~/lib/project-runtime';
 import { ActionRunner as Runner } from '~/lib/runtime/action-runner';
 import type * as Parser from '~/lib/runtime/message-parser';
-import { webcontainer as runtimeReady, webcontainerContext as runtimeStatus } from '~/lib/webcontainer';
 import type { ActionAlert, DevrAction } from '~/types/actions';
 import type { ITerminal as TerminalSink } from '~/types/terminal';
 import { createScopedLogger } from '~/utils/logger';

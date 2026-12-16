@@ -4,8 +4,8 @@ import { stopIfCancelled, type BridgeScope, type ToolResult, type ToolServer } f
 import { MAX_LIST_RESULTS, projectToolDefinitions as tools } from './projectMcp.shared';
 import * as rules from './projectMcp.support';
 import { searchWithRipgrep as ripgrepSearch } from './ripgrepClient';
+import { projectRuntime as runtimeReady } from '~/lib/project-runtime';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
-import { webcontainer as runtimeReady } from '~/lib/webcontainer';
 import { WORK_DIR as PROJECT_ROOT } from '~/utils/constants';
 
 /*

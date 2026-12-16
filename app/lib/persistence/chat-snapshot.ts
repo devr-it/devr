@@ -6,10 +6,10 @@
  * "restored" note, and keeps the earlier ones aside as archived history,
  * unless the snapshot asks to keep every message on screen.
  */
-import type { FileSystemTree as RuntimeTree } from '@webcontainer/api';
 import { generateId as newMessageId, type UIMessage as ChatMessage } from 'ai';
 import { createMessage as buildMessage, getMessageText as textOf, type AnyPart } from './messageMigration';
 import type { Snapshot } from './types';
+import type { FileSystemTree as RuntimeTree } from '~/lib/devr-runtime/types';
 import type { FileMap as SavedFiles } from '~/lib/stores/files';
 import type { ContextAnnotation as LegacyNote } from '~/types/context';
 import { WORK_DIR as PROJECT_ROOT } from '~/utils/constants';

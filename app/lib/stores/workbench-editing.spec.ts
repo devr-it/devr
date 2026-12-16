@@ -26,9 +26,9 @@ vi.mock('~/lib/persistence', async () => {
   return { description: stores.atom<string | undefined>('demo') };
 });
 
-vi.mock('~/lib/webcontainer', () => {
+vi.mock('~/lib/project-runtime', () => {
   const runtime = { workdir: '/home/project' };
-  return { webcontainer: Promise.resolve(runtime), webcontainerContext: { loaded: false } };
+  return { projectRuntime: Promise.resolve(runtime), projectRuntimeState: { loaded: false } };
 });
 
 vi.mock('./files', async () => {

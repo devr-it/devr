@@ -13,12 +13,12 @@
  * A start action keeps running as a dev server, so it does not block the
  * line: the following action only waits a short settle period for it.
  */
-import type { WebContainer as Runtime } from '@webcontainer/api';
 import { atom, map as mapStore, type MapStore } from 'nanostores';
 import * as support from './action-runner.support';
 import type { ActionCallbackData as ParsedAction } from './message-parser';
+import type { ProjectRuntime as Runtime } from '~/lib/devr-runtime/types';
 import { isFileLocked } from '~/lib/persistence/file-locks';
-import { markWorkspaceUsed as noteRuntimeInUse } from '~/lib/webcontainer/workspace-usage';
+import { markWorkspaceUsed as noteRuntimeInUse } from '~/lib/project-runtime/workspace-usage';
 import type { ActionAlert, DevrAction } from '~/types/actions';
 import { createScopedLogger } from '~/utils/logger';
 import type { DevrShell } from '~/utils/shell';

@@ -1,5 +1,5 @@
-import type * as Runtime from '@webcontainer/api';
 import * as nano from 'nanostores';
+import type * as Runtime from '~/lib/devr-runtime/types';
 import type { ITerminal as Screen } from '~/types/terminal';
 import { newDevrShellProcess, newShellProcess } from '~/utils/shell';
 import * as ansi from '~/utils/terminal';
@@ -9,7 +9,7 @@ const BUFFER_LIMIT = 64_000;
 
 interface OpenShell {
   terminal: Screen;
-  process: Runtime.WebContainerProcess;
+  process: Runtime.ProjectProcess;
 }
 
 function describeFailure(what: string, error: unknown): string {
@@ -22,7 +22,7 @@ function describeFailure(what: string, error: unknown): string {
  * session) and any number of user shells opened from the tabs.
  */
 export class TerminalStore {
-  #container: Promise<Runtime.WebContainer>;
+  #container: Promise<Runtime.ProjectRuntime>;
   #userShells: OpenShell[] = [];
   #agentShell = newDevrShellProcess();
   #buffered = '';
@@ -31,7 +31,7 @@ export class TerminalStore {
   /* The log panel starts closed; people care about the app first. Kept across hot reloads. */
   showTerminal: nano.WritableAtom<boolean> = import.meta.hot?.data.showTerminal ?? nano.atom(false);
 
-  constructor(container: Promise<Runtime.WebContainer>) {
+  constructor(container: Promise<Runtime.ProjectRuntime>) {
     this.#container = container;
     Object.assign(import.meta.hot?.data ?? {}, { showTerminal: this.showTerminal });
   }

@@ -56,6 +56,6 @@ describe('prompt for builds with project tools', () => {
     expect(inSandbox).not.toContain('inside the browser');
 
     const everyRuntime = [inBrowser, inSandbox, systemPrompt('default', { projectTools: false })];
-    expect(everyRuntime.some((text) => /webcontainer/i.test(text))).toBe(false);
+    expect(everyRuntime.some((text) => /projectRuntime/i.test(text))).toBe(false);
   });
 });

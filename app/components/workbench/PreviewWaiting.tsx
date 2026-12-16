@@ -1,5 +1,6 @@
 import { useStore } from '@nanostores/react';
 import { useEffect, useRef, useState } from 'react';
+import { runtimeUnavailable } from '~/lib/project-runtime';
 import { currentBuildTask, devProcesses } from '~/lib/stores/dev-server';
 import { qaDataBusy } from '~/lib/stores/qa';
 import { workbenchStore } from '~/lib/stores/workbench';
@@ -90,7 +91,24 @@ export function PreviewWaiting({ building, hasFiles }: { building: boolean; hasF
   const now = useClock(!previewReady);
   const { run, install, retrying } = useStartupRetry(previewReady, now);
 
+  const noRuntime = useStore(runtimeUnavailable);
   const status = bootStatus({ previewReady, building, hasFiles, run, install, currentTask, now });
+
+  if (noRuntime) {
+    return (
+      <div
+        role="status"
+        className="flex h-full w-full flex-col items-center justify-center gap-3 bg-devr-elements-background-depth-1 px-6 text-center"
+      >
+        <span className="i-ph:plugs text-3xl text-devr-elements-textTertiary" aria-hidden="true" />
+        <div className="text-sm font-medium text-devr-elements-textPrimary">Previews aren’t set up here</div>
+        <div className="max-w-xs text-xs text-devr-elements-textSecondary">
+          Projects run in Devr Sandboxes. Sign in to open this project’s preview.
+        </div>
+      </div>
+    );
+  }
+
   const { title, detail, spinner } = describeBoot(status, retrying);
 
   const icon = spinner

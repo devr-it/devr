@@ -2,11 +2,11 @@ import { useStore } from '@nanostores/react';
 import { atom } from 'nanostores';
 import { useEffect, useRef } from 'react';
 import { chatId as currentProject } from '~/lib/persistence/useChatHistory';
+import { projectRuntime as sandboxReady } from '~/lib/project-runtime';
 import { streamingState as replyInProgress } from '~/lib/stores/streaming';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
 import { BACKEND_FILE, SDK_TYPES, sdkSource } from '~/lib/team/backend-config';
 import { CONNECTIONS_FILE } from '~/lib/team/connections';
-import { webcontainer as sandboxReady } from '~/lib/webcontainer';
 import { WORK_DIR as ROOT } from '~/utils/constants';
 
 /*

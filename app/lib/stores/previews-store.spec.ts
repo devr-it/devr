@@ -1,6 +1,6 @@
-import type { WebContainer } from '@webcontainer/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreviewsStore, usePreviewStore } from './previews';
+import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 
 type Listener = (...args: any[]) => void;
 
@@ -16,7 +16,7 @@ function fakeRuntime() {
   };
 
   return {
-    runtime: Promise.resolve(runtime as unknown as WebContainer),
+    runtime: Promise.resolve(runtime as unknown as ProjectRuntime),
     emit: (event: string, ...args: unknown[]) => listeners.get(event)?.forEach((listener) => listener(...args)),
   };
 }

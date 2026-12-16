@@ -6,16 +6,16 @@
  * Tabs showing the same project tell each other over a BroadcastChannel
  * when files change, so a preview open in another tab reloads too.
  */
-import type { WebContainer as Runtime } from '@webcontainer/api';
 import { atom as listAtom } from 'nanostores';
 import { applyPortEvent, previewIds, previewIdFromUrl, withReadiness, type PreviewInfo } from './preview-ports';
+import type { ProjectRuntime as Runtime } from '~/lib/devr-runtime/types';
 import { createScopedLogger as scopedLogger } from '~/utils/logger';
 
 export type { PreviewInfo } from './preview-ports';
 
 const logger = scopedLogger('Previews');
 
-/** Channel name shared with the standalone preview page (routes/webcontainer.preview.$id). */
+/** Channel name shared with the standalone preview page (routes/projectRuntime.preview.$id). */
 const CHANNEL_NAME = 'preview-updates';
 
 /** Saves often come in bursts; one reload after the last of them is enough. */

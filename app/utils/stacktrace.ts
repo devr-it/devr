@@ -1,5 +1,5 @@
 /** Matches a sandbox-hosted URL and captures the path after the host. */
-const SANDBOX_URL = /https?:\/\/[^/\s]+\.webcontainer-api\.io\/([^\s)]+)/g;
+const SANDBOX_URL = /https?:\/\/[^/\s]+\.projectRuntime-api\.io\/([^\s)]+)/g;
 
 /**
  * Rewrites absolute sandbox URLs in a stack trace to their relative paths, so

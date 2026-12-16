@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { agentToken, checkId, clampLimits, containerSpec, createSandboxes, MAX_LIMITS, names } from './sandboxes.mjs';
-import { checkPreviewToken, createRunnerServer, parsePreviewHost, previewToken } from './server.mjs';
+import { appHost, checkPreviewToken, createRunnerServer, parsePreviewHost, previewToken } from './server.mjs';
 
 const SECRET = 's'.repeat(40);
 
@@ -212,4 +212,14 @@ test('a preview opens only through a link from Devr, and the app never sees the 
 
   // The same cookie does not open another project's preview.
   assert.equal((await request('/', { host: 'abd--preview.dev.devr.test', headers: { Cookie: cookie } })).status, 403);
+});
+
+test('previews reach the app as localhost, so dev servers that check the host (Vite) answer', () => {
+  const req = { headers: { host: 'abc--5173--preview.preview.devr.test', 'x-forwarded-proto': 'https' }, socket: {} };
+
+  assert.deepEqual(appHost(req, 5173), {
+    host: 'localhost:5173',
+    'x-forwarded-host': 'abc--5173--preview.preview.devr.test',
+    'x-forwarded-proto': 'https',
+  });
 });

@@ -1,7 +1,7 @@
-import type { PathWatcherEvent } from '@webcontainer/api';
 import { describe, expect, it, vi } from 'vitest';
 import { applyFileWatchEvents } from './file-watch-events';
 import type { FileMap } from './files';
+import type { PathWatcherEvent } from '~/lib/devr-runtime/types';
 
 const text = (value: string) => new TextEncoder().encode(value);
 

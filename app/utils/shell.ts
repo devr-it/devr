@@ -1,9 +1,9 @@
-import type * as Runtime from '@webcontainer/api';
 import { atom as observable } from 'nanostores';
 import * as protocol from './shell-protocol';
+import type * as Runtime from '~/lib/devr-runtime/types';
+import { markWorkspaceUsed as touchWorkspace } from '~/lib/project-runtime/workspace-usage';
 import { expoUrlAtom as latestExpoUrl } from '~/lib/stores/qrCodeStore';
 import { recordTerminalCommand as rememberCommand } from '~/lib/stores/terminalContext';
-import { markWorkspaceUsed as touchWorkspace } from '~/lib/webcontainer/workspace-usage';
 import type { ITerminal as Screen } from '~/types/terminal';
 
 export { cleanTerminalOutput } from './shell-protocol';
@@ -19,7 +19,7 @@ export { cleanTerminalOutput } from './shell-protocol';
  *   one after another and reads back their output and exit status.
  */
 
-type Process = Runtime.WebContainerProcess;
+type Process = Runtime.ProjectProcess;
 
 /** Keeps tool update nags (outdated browser data, new npm versions) out of the output. */
 const QUIET_ENV = { BROWSERSLIST_IGNORE_OLD_DATA: '1', NO_UPDATE_NOTIFIER: '1', npm_config_update_notifier: 'false' };
@@ -37,7 +37,7 @@ const AGENT_TAB_TITLE = 'Devr Terminal';
 
 const CTRL_C = '\x03';
 
-async function startShell(runtime: Runtime.WebContainer, screen: Screen) {
+async function startShell(runtime: Runtime.ProjectRuntime, screen: Screen) {
   touchWorkspace(runtime);
 
   const size = { cols: screen.cols ?? DEFAULT_SIZE.cols, rows: screen.rows ?? DEFAULT_SIZE.rows };
@@ -95,8 +95,12 @@ function attach(proc: Process, screen: Screen, hooks: ShellHooks): Promise<void>
 }
 
 /** Starts a shell for an extra terminal tab and resolves once it accepts input. */
-export async function newShellProcess(webcontainer: Runtime.WebContainer, terminal: Screen, terminalName = 'Terminal') {
-  const proc = await startShell(webcontainer, terminal);
+export async function newShellProcess(
+  projectRuntime: Runtime.ProjectRuntime,
+  terminal: Screen,
+  terminalName = 'Terminal',
+) {
+  const proc = await startShell(projectRuntime, terminal);
   const line = new protocol.TypedLine();
   const commands = new protocol.CommandCapture();
 
@@ -177,10 +181,10 @@ export class DevrShell {
    * Starts a shell in `terminal`. Calling it again (the reset button) starts a
    * fresh shell; later commands go to the new one.
    */
-  async init(webcontainer: Runtime.WebContainer, terminal: Screen) {
+  async init(projectRuntime: Runtime.ProjectRuntime, terminal: Screen) {
     this.#screen = terminal;
 
-    const proc = await startShell(webcontainer, terminal);
+    const proc = await startShell(projectRuntime, terminal);
     const log = new protocol.ShellTranscript();
     const spotExpo = watchForExpoUrl();
 

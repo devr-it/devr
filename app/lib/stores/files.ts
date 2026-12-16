@@ -13,14 +13,14 @@
  *   locks      flags copied from the open project's saved locks.
  */
 
-import type * as Runtime from '@webcontainer/api';
 import * as nano from 'nanostores';
 import { DeletedPaths as Tombstones } from './deleted-paths';
 import { applySavedLocks, folderLockPatch, folderUnlockPatch, isBelow, withoutLockFlags } from './file-map-locks';
 import { applyFileWatchEvents as foldWatchEvents } from './file-watch-events';
 import { toBase64 } from '~/lib/devr-runtime/runtime';
+import type * as Runtime from '~/lib/devr-runtime/types';
 import * as savedLocks from '~/lib/persistence/file-locks';
-import * as workspace from '~/lib/webcontainer/workspace-usage';
+import * as workspace from '~/lib/project-runtime/workspace-usage';
 import { bufferWatchEvents as batchedBy } from '~/utils/buffer';
 import { WORK_DIR as PROJECT_ROOT } from '~/utils/constants';
 import { computeFileModifications as describeChanges } from '~/utils/diff';
@@ -122,7 +122,7 @@ function onProjectSwitch(callback: (chatId: string) => void) {
 const projectOf = (chatId?: string) => chatId || savedLocks.getCurrentChatId();
 
 export class FilesStore {
-  #runtime: Promise<Runtime.WebContainer>;
+  #runtime: Promise<Runtime.ProjectRuntime>;
 
   /** path -> content before the first edit since the last chat message. */
   #baselines = hotStable('modifiedFiles', () => new Map<string, string>());
@@ -132,7 +132,7 @@ export class FilesStore {
   /** Every entry of the runtime's working directory, by absolute path. */
   files: nano.MapStore<FileMap> = hotStable('files', () => nano.map<FileMap>({}));
 
-  constructor(runtime: Promise<Runtime.WebContainer>) {
+  constructor(runtime: Promise<Runtime.ProjectRuntime>) {
     this.#runtime = runtime;
     this.#applySavedLocks();
 
@@ -438,7 +438,7 @@ export class FilesStore {
   /* ---------------------------------------------------------------- internals */
 
   /** Awaits the runtime, runs `work`, and logs (then rethrows) a failure. */
-  async #attempt<T>(what: string, work: (runtime: Runtime.WebContainer) => Promise<T>): Promise<T> {
+  async #attempt<T>(what: string, work: (runtime: Runtime.ProjectRuntime) => Promise<T>): Promise<T> {
     const runtime = await this.#runtime;
 
     try {
@@ -534,7 +534,7 @@ function inheritedFrom(lockedBy: string | undefined, self: string): string | und
 }
 
 /** Writes through the runtime fs, creating parent folders as needed. */
-async function writeThrough(runtime: Runtime.WebContainer, relative: string, data: string | Uint8Array) {
+async function writeThrough(runtime: Runtime.ProjectRuntime, relative: string, data: string | Uint8Array) {
   const parent = posix.dirname(relative);
 
   workspace.markWorkspaceUsed(runtime);

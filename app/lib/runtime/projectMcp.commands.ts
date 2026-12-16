@@ -1,11 +1,11 @@
-import type { WebContainerProcess as Spawned } from '@webcontainer/api';
 import { stopIfCancelled, type BridgeScope, type ToolResult, type ToolServer } from './projectMcp.scope';
 import { projectToolDefinitions as tools } from './projectMcp.shared';
 import * as rules from './projectMcp.support';
+import type { ProjectProcess as Spawned } from '~/lib/devr-runtime/types';
+import { projectRuntime as runtimeReady } from '~/lib/project-runtime';
+import { markWorkspaceUsed as noteRuntimeUse } from '~/lib/project-runtime/workspace-usage';
 import { noteProcessExit, noteProcessOutput, noteProcessStarted } from '~/lib/stores/dev-server';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
-import { webcontainer as runtimeReady } from '~/lib/webcontainer';
-import { markWorkspaceUsed as noteRuntimeUse } from '~/lib/webcontainer/workspace-usage';
 
 /*
  * The command tools: run a command, poll its output, stop it. Commands are

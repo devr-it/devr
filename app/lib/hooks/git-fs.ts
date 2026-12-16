@@ -1,5 +1,5 @@
-import type { WebContainer } from '@webcontainer/api';
 import type { PromiseFsClient } from 'isomorphic-git';
+import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 
 /*
  * The project runtime's file system, shaped the way isomorphic-git wants it.
@@ -16,7 +16,7 @@ export interface ClonedFile {
 
 export type ClonedFiles = Record<string, ClonedFile>;
 
-export type RuntimeFs = Pick<WebContainer['fs'], 'readFile' | 'writeFile' | 'mkdir' | 'readdir' | 'rm'>;
+export type RuntimeFs = Pick<ProjectRuntime['fs'], 'readFile' | 'writeFile' | 'mkdir' | 'readdir' | 'rm'>;
 
 export interface RuntimeFsOptions {
   fs: RuntimeFs;

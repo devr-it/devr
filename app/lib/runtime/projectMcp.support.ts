@@ -1,7 +1,7 @@
 /*
  * Pure helpers behind the project tools: path resolution, listings, related
  * files, command output buffering and the shape of tool results. Nothing here
- * touches the workbench, the WebContainer or the network, so every rule can be
+ * touches the workbench, the project runtime or the network, so every rule can be
  * tested on its own.
  */
 import { WORK_DIR as PROJECT_ROOT } from '~/utils/constants';
@@ -229,7 +229,7 @@ export function isNotFoundError(error: unknown): boolean {
 
 const MAX_ERROR_CHARS = 4000;
 
-/** A readable message for anything thrown, including WebContainer's plain-object errors. */
+/** A readable message for anything thrown, including the runtime's plain-object errors. */
 export function errorText(error: unknown): string {
   let message: string;
 

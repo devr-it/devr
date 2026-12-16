@@ -1,4 +1,5 @@
 import { chatId } from '~/lib/persistence/useChatHistory';
+import { projectRuntime } from '~/lib/project-runtime';
 import { devProcesses } from '~/lib/stores/dev-server';
 import { qaDataBusy } from '~/lib/stores/qa';
 import { workbenchStore } from '~/lib/stores/workbench';
@@ -10,11 +11,10 @@ import {
   type QaDataGuard,
   type QaDevServer,
 } from '~/lib/team/qa-data';
-import { webcontainer } from '~/lib/webcontainer';
 import { WORK_DIR } from '~/utils/constants';
 
 /*
- * The browser side of app/lib/team/qa-data.ts: the WebContainer's file
+ * The browser side of app/lib/team/qa-data.ts: the sandbox's file
  * system, the dev server Studio started (through the project tools, like the
  * preview's boot watchdog) and Studio's copy of the built-in backend's data.
  */
@@ -39,7 +39,7 @@ async function until(condition: () => boolean, timeoutMs: number) {
 
 function containerFs(): QaDataFs {
   const absolute = (path: string) => `${WORK_DIR}/${path}`;
-  const fs = async () => (await webcontainer).fs;
+  const fs = async () => (await projectRuntime).fs;
 
   return {
     async exists(path) {

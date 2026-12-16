@@ -1,7 +1,7 @@
-import type { WebContainer } from '@webcontainer/api';
 import fc from 'fast-check';
 import { beforeEach, describe as group, expect as want, it as check, vi } from 'vitest';
 import { DevrShell, newDevrShellProcess, newShellProcess } from './shell';
+import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { terminalCommandHistory } from '~/lib/stores/terminalContext';
 import type { ITerminal } from '~/types/terminal';
@@ -49,8 +49,8 @@ class ScriptedRuntime {
   say = (text: string) => this.#out.enqueue(text);
   hangUp = () => this.#out.close();
 
-  get asWebContainer() {
-    return { spawn: this.spawn } as unknown as WebContainer;
+  get asRuntime() {
+    return { spawn: this.spawn } as unknown as ProjectRuntime;
   }
 }
 
@@ -85,7 +85,7 @@ async function bootShell(respond: Responder) {
   const runtime = new ScriptedRuntime(respond);
   const screen = new Screen();
   const shell = newDevrShellProcess();
-  await shell.init(runtime.asWebContainer, screen);
+  await shell.init(runtime.asRuntime, screen);
 
   return { shell, screen, runtime };
 }
@@ -135,7 +135,7 @@ group('starting the build shell', () => {
   check('drops keystrokes until the interactive marker has fully arrived, even split in two', async () => {
     const runtime = new ScriptedRuntime(() => undefined, false);
     const screen = new Screen();
-    const booting = new DevrShell().init(runtime.asWebContainer, screen);
+    const booting = new DevrShell().init(runtime.asRuntime, screen);
 
     await vi.waitFor(() => want(runtime.spawn).toHaveBeenCalled());
     await new Promise<void>((settle) => queueMicrotask(settle));
@@ -343,7 +343,7 @@ group('extra terminal tabs', () => {
 
     const screen = new Screen();
 
-    want(await newShellProcess(runtime.asWebContainer, screen, 'Tab 3')).toBe(runtime.processHandle);
+    want(await newShellProcess(runtime.asRuntime, screen, 'Tab 3')).toBe(runtime.processHandle);
 
     screen.input('ls missing');
     screen.input('\r');
@@ -367,7 +367,7 @@ group('extra terminal tabs', () => {
     screen.cols = undefined;
     screen.rows = undefined;
 
-    await newShellProcess(runtime.asWebContainer, screen);
+    await newShellProcess(runtime.asRuntime, screen);
 
     const options = runtime.spawn.mock.calls[0][2] as { terminal: unknown };
     want(options.terminal).toStrictEqual({ cols: 80, rows: 15 });

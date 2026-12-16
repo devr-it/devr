@@ -1,4 +1,3 @@
-import type { WebContainer } from '@webcontainer/api';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
@@ -12,9 +11,10 @@ import {
   type RetryOptions,
 } from './git-clone';
 import { createRuntimeFs, type ClonedFiles } from './git-fs';
+import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 import { gitCredentialsFor } from '~/lib/github/connection';
-import { webcontainer as projectRuntime } from '~/lib/webcontainer';
-import { markWorkspaceUsed as noteRuntimeWrite } from '~/lib/webcontainer/workspace-usage';
+import { projectRuntime as projectRuntime } from '~/lib/project-runtime';
+import { markWorkspaceUsed as noteRuntimeWrite } from '~/lib/project-runtime/workspace-usage';
 
 export type { ClonedFile, ClonedFiles } from './git-fs';
 
@@ -32,7 +32,7 @@ async function loadGit() {
 }
 
 /** One shallow clone into the runtime's workdir; returns what git wrote. */
-async function shallowClone(runtime: WebContainer, repoUrl: string, retry?: RetryOptions): Promise<ClonedFiles> {
+async function shallowClone(runtime: ProjectRuntime, repoUrl: string, retry?: RetryOptions): Promise<ClonedFiles> {
   const { url, ref } = splitRepoUrl(repoUrl);
   const login = gitCredentialsFor(url);
 
@@ -82,7 +82,7 @@ async function shallowClone(runtime: WebContainer, repoUrl: string, retry?: Retr
  * the GitHub connection. A failure shows a toast and is rethrown with that text.
  */
 export function useGit(retry?: RetryOptions) {
-  const [runtime, setRuntime] = useState<WebContainer>();
+  const [runtime, setRuntime] = useState<ProjectRuntime>();
 
   useEffect(() => {
     let live = true;

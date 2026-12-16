@@ -56,7 +56,7 @@ const world = vi.hoisted(() => {
     showTerminal: vi.fn(),
     ripgrep: vi.fn(),
 
-    runtimeModule: () => ({ webcontainer: Promise.resolve(fakeRuntime) }),
+    runtimeModule: () => ({ projectRuntime: Promise.resolve(fakeRuntime) }),
 
     benchModule(makeAtom: <Value>(initial: Value) => unknown) {
       const workbenchStore = {
@@ -87,7 +87,7 @@ const world = vi.hoisted(() => {
   return world;
 });
 
-vi.mock('~/lib/webcontainer', () => world.runtimeModule());
+vi.mock('~/lib/project-runtime', () => world.runtimeModule());
 vi.mock('~/lib/persistence/useChatHistory', async () => ({ chatId: (await import('nanostores')).atom('chat-one') }));
 vi.mock('~/lib/stores/workbench', async () => world.benchModule((await import('nanostores')).atom));
 vi.mock('./ripgrepClient', () => ({ searchWithRipgrep: world.ripgrep }));
