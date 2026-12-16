@@ -18,6 +18,8 @@ COPY app/lib/team/migration-safety.ts app/lib/team/migration-safety.ts
 COPY app/lib/.server/connections/app-key.ts app/lib/.server/connections/app-key.ts
 # Addresses of published apps (plain JavaScript; app-key.ts and lib.mjs import it).
 COPY apphost/app-address.mjs apphost/app-address.mjs
+# Organization-scoped connections (shared with the app host).
+COPY apphost/tenancy.mjs apphost/tenancy.mjs
 RUN echo '{ "type": "module", "private": true }' > package.json \
   && rm -f app/lib/.server/infra/*.spec.ts app/lib/.server/infra/*.test-helper.ts app/lib/.server/infra/studio.ts
 

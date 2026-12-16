@@ -4,6 +4,17 @@ import { Header } from '~/components/header/Header';
 import BackgroundRays from '~/components/ui/BackgroundRays';
 import { BRAND } from '~/lib/brand';
 
+/*
+ * Routes that render <BuilderPage> export this as their `handle`: their top bar
+ * holds the account menu, so the root layout doesn't float another one over it.
+ */
+export const builderHandle = { topBar: true } as const;
+
+/** True when the current page has the builder's top bar (see builderHandle). */
+export function hasTopBar(matches: readonly { handle?: unknown }[]): boolean {
+  return matches.some((match) => (match.handle as { topBar?: boolean } | undefined)?.topBar === true);
+}
+
 /** Title, description and share-card tags for the builder's public entry pages. */
 export function builderMeta(): MetaDescriptor[] {
   const title = `${BRAND.name} · ${BRAND.tagline}`;

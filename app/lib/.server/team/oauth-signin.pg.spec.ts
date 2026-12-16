@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import { createInvite, getUserForToken, login, redeemPasswordReset, updateMember, type TeamUser } from './auth';
 import { issueSelfServiceReset } from './forgot-password';
 import type { ProviderIdentity } from './oauth';
 import { completeOAuthSignIn, disconnectIdentity, listSignInMethods } from './oauth-signin';
 import { hashPassword } from './password';
-import { type Sql, withSql } from './sql';
+import { type Sql } from './sql';
+import { beforeEach, it, ownerSql } from '~/lib/.server/team/org.test-helper';
 
 /*
  * "Continue with Google / GitHub" against a real database: team_identities,
@@ -14,7 +15,7 @@ import { type Sql, withSql } from './sql';
 
 const url = process.env.TEST_DATABASE_URL;
 const env = { DATABASE_URL: url, GITHUB_OAUTH_CLIENT_ID: 'id', GITHUB_OAUTH_CLIENT_SECRET: 'secret' };
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 
 let ipCounter = 0;
 

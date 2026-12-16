@@ -2,6 +2,7 @@ import { useStore as useNanoStore } from '@nanostores/react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Form, useRevalidator } from 'react-router';
 import { toast as notify } from 'react-toastify';
+import { AccountSecurity } from './AccountSecurity';
 import { EmailSettings } from './EmailSettings';
 import { SignInMethods } from './SignInMethods';
 import { blobToDataUrl, resizePhoto } from './photo';
@@ -241,21 +242,19 @@ function TeamAccount({ account }: { account: SettingsAccount }) {
         </div>
       </Group>
 
-      <Group title="Sign-in">
-        {account.signIn ? <SignInMethods initial={account.signIn} email={account.email} /> : null}
-        <Row label="Password and devices" description="Change your password or sign out other devices.">
-          <a href="/team" className={secondaryButton}>
-            Open
-          </a>
-        </Row>
-        <Row label="Sign out" description="Sign out of Devr on this device.">
-          <Form method="post" action="/logout" reloadDocument>
-            <button type="submit" className={dangerButton}>
-              <span aria-hidden="true" className="i-ph:sign-out" /> Sign out
-            </button>
-          </Form>
-        </Row>
-      </Group>
+      <AccountSecurity
+        hasPassword={account.signIn?.hasPassword ?? true}
+        signInMethods={account.signIn ? <SignInMethods initial={account.signIn} email={account.email} /> : null}
+        signOut={
+          <Row label="Sign out" description="Sign out of Devr on this device.">
+            <Form method="post" action="/logout" reloadDocument>
+              <button type="submit" className={dangerButton}>
+                <span aria-hidden="true" className="i-ph:sign-out" /> Sign out
+              </button>
+            </Form>
+          </Row>
+        }
+      />
 
       <EmailSettings />
     </>
@@ -308,7 +307,7 @@ function LocalAccount() {
 export default function AccountSection({ account }: { account: SettingsAccount | null }) {
   return (
     <>
-      <SectionHeader title="Account" description="Your name and photo, and how you sign in." />
+      <SectionHeader title="Account" description="Your name and photo, how you sign in, and where you’re signed in." />
       {account ? <TeamAccount account={account} /> : <LocalAccount />}
     </>
   );

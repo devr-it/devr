@@ -170,7 +170,7 @@ export async function setAiKeysPolicy(
 
   await sql`
     insert into workspace_prefs (id, ai_keys_policy, updated_by, updated_at) values (1, ${policy}, ${admin.id}, now())
-    on conflict (id) do update set ai_keys_policy = excluded.ai_keys_policy, updated_by = excluded.updated_by, updated_at = now()`;
+    on conflict (org_id, id) do update set ai_keys_policy = excluded.ai_keys_policy, updated_by = excluded.updated_by, updated_at = now()`;
   await audit(sql, {
     actorId: admin.id,
     actorEmail: admin.email,

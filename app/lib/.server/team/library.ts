@@ -76,28 +76,40 @@ function toItem(user: TeamUser, row: Row): LibraryItem {
   };
 }
 
-export async function seedLibrary(sql: Sql) {
+/**
+ * The built-in design systems and skills, for one organization (a new one) or,
+ * without orgId, for every organization (at startup, so new built-ins reach everyone).
+ */
+export async function seedLibrary(sql: Sql, orgId?: string) {
+  const org = orgId ?? null;
+
   for (const seed of LIBRARY_SEEDS) {
     await sql`
-      insert into team_library (kind, name, description, icon, instructions, tags, tokens, is_default, seed_key)
-      values (${seed.kind}, ${seed.name}, ${seed.description}, ${seed.icon}, ${seed.instructions},
+      insert into team_library (org_id, kind, name, description, icon, instructions, tags, tokens, is_default, seed_key)
+      select o.id, ${seed.kind}, ${seed.name}, ${seed.description}, ${seed.icon}, ${seed.instructions},
         ${seed.tags}, ${seed.tokens ? sql.json(seed.tokens as never) : null},
-        ${Boolean(seed.isDefault) && seed.kind === 'design'}, ${seed.seedKey})
-      on conflict (seed_key) do nothing`;
+        ${Boolean(seed.isDefault) && seed.kind === 'design'}, ${seed.seedKey}
+      from organizations o where (${org}::text is null or o.id = ${org})
+      on conflict (org_id, seed_key) do nothing`;
 
     // Upgrade a built-in nobody edited: its text is still exactly an earlier version.
     if (seed.replaces?.length) {
       await sql`
         update team_library set instructions = ${seed.instructions}, description = ${seed.description}
-        where seed_key = ${seed.seedKey} and instructions in ${sql(seed.replaces)}`;
+        where seed_key = ${seed.seedKey} and instructions in ${sql(seed.replaces)}
+          and (${org}::text is null or org_id = ${org})`;
     }
   }
 
-  // Exactly one default design system, unless an admin archived it.
+  // Exactly one default design system per organization, unless an admin archived it.
   await sql`
-    update team_library set is_default = true
-    where seed_key = 'design.calm-product' and archived_at is null
-      and not exists (select 1 from team_library where kind = 'design' and is_default and archived_at is null)`;
+    update team_library l set is_default = true
+    where l.seed_key = 'design.calm-product' and l.archived_at is null
+      and (${org}::text is null or l.org_id = ${org})
+      and not exists (
+        select 1 from team_library d
+        where d.org_id = l.org_id and d.kind = 'design' and d.is_default and d.archived_at is null
+      )`;
 }
 
 const SELECT = (sql: Sql, user: TeamUser) => sql`

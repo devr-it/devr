@@ -13,7 +13,9 @@ import {
 } from '~/lib/.server/team/error-log';
 import { teamGate } from '~/lib/.server/team/gate';
 import { withSecurityHeaders } from '~/lib/.server/team/headers';
+import { currentOrgId, inNoOrg, inOrg } from '~/lib/.server/team/tenant';
 import { withWorkspaceKeys } from '~/lib/.server/team/workspace-keys';
+import { MCPService } from '~/lib/services/mcpService';
 import { installConsoleRedaction } from '~/utils/redact';
 
 /*
@@ -27,6 +29,9 @@ installConsoleRedaction();
 
 // ...and console.error output is also kept, redacted, for the admin view in Settings → Help.
 installErrorCapture();
+
+// Custom connectors: one connector service per organization (never shared between them).
+MCPService.useScopeKey(() => currentOrgId() ?? '');
 
 type Settings = Record<string, unknown>;
 
@@ -87,21 +92,28 @@ const worker: ExportedHandler<Env> = {
       return redirect;
     }
 
-    // In team mode every page but login and invites needs a session.
-    const gate = await teamGate(request, env as never);
+    // In team mode every page but login and invites needs a session. The gate starts with no organization.
+    const gate = await inNoOrg(() => teamGate(request, env as never));
 
     if ('response' in gate) {
       return withSecurityHeaders(request, gate.response);
     }
 
-    const context = await studioContext(env, ctx, gate.user);
+    /*
+     * Everything else runs in the signed-in person's organization (docs/organizations.md):
+     * every database connection it opens is scoped to it by row-level security. Signed out,
+     * there is no organization and tenant tables are empty.
+     */
+    return inOrg(gate.user?.orgId ?? null, async () => {
+      const context = await studioContext(env, ctx, gate.user);
 
-    // Emails that failed before are retried (at most once a minute) after the reply.
-    kickOutbox(context.cloudflare.env as never, (pending) => ctx.waitUntil(pending));
+      // Emails that failed before are retried (at most once a minute) after the reply.
+      kickOutbox(context.cloudflare.env as never, (pending) => ctx.waitUntil(pending));
 
-    const response = await answer(request, context, env, ctx);
+      const response = await answer(request, context, env, ctx);
 
-    return withSecurityHeaders(request, await withRedactedErrors(response));
+      return withSecurityHeaders(request, await withRedactedErrors(response));
+    });
   },
 };
 

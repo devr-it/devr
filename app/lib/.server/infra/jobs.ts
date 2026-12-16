@@ -37,6 +37,9 @@ export interface Job {
   attempts: number;
   maxAttempts: number;
   createdBy: string | null;
+
+  /** The organization the job belongs to (docs/organizations.md); its work runs scoped to it. */
+  orgId?: string | null;
 }
 
 export type JobResult = void | { rescheduleMs: number };
@@ -78,12 +81,19 @@ export interface RunOptions {
 
   /** Called once when a job fails for good (marks the app as needing attention). */
   onFailed?: (job: Job, message: string, error: unknown) => Promise<void>;
+
+  /**
+   * Runs the job's own work (its handler, onFailed) inside the job's organization.
+   * The queue itself (claim, complete, retry) stays on the worker's system path.
+   */
+  inScope?: <T>(job: Job, fn: () => Promise<T>) => Promise<T>;
 }
 
 /** Claims and runs one job. Returns false when nothing was ready. */
 export async function runNext(queue: JobQueue, handlers: JobHandlers, options: RunOptions): Promise<boolean> {
   const lockMs = options.lockMs ?? 120_000;
   const logger = options.logger ?? consoleLogger;
+  const inScope = options.inScope ?? (<T>(_job: Job, fn: () => Promise<T>) => fn());
   const job = await queue.claim(options.workerId, lockMs);
 
   if (!job) {
@@ -92,7 +102,7 @@ export async function runNext(queue: JobQueue, handlers: JobHandlers, options: R
 
   const giveUp = async (message: string, error: unknown) => {
     await queue.fail(job, message);
-    await options.onFailed?.(job, message, error).catch((cause) => {
+    await inScope(job, async () => options.onFailed?.(job, message, error)).catch((cause) => {
       logger.error('Could not record a failed job', { kind: job.kind, id: job.id, error: String(cause).slice(0, 200) });
     });
   };
@@ -118,7 +128,7 @@ export async function runNext(queue: JobQueue, handlers: JobHandlers, options: R
   (timer as { unref?: () => void }).unref?.();
 
   try {
-    const result = await handler(job, { heartbeat: () => queue.heartbeat(job, lockMs) });
+    const result = await inScope(job, () => handler(job, { heartbeat: () => queue.heartbeat(job, lockMs) }));
 
     if (result && typeof result === 'object' && result.rescheduleMs >= 0) {
       await queue.reschedule(job, result.rescheduleMs);
@@ -160,6 +170,7 @@ interface JobRow {
   attempts: number;
   max_attempts: number;
   created_by: string | null;
+  org_id?: string | null;
 }
 
 function toJob(row: JobRow): Job {
@@ -171,6 +182,7 @@ function toJob(row: JobRow): Job {
     attempts: row.attempts,
     maxAttempts: row.max_attempts,
     createdBy: row.created_by,
+    orgId: row.org_id ?? null,
   };
 }
 
@@ -219,7 +231,8 @@ export function sqlJobQueue(sql: Sql): JobQueue {
           order by c.run_after, c.created_at
           limit 1
           for update skip locked)
-        returning j.id, j.kind, j.project_id, j.payload, j.attempts, j.max_attempts, j.created_by`;
+        returning j.id, j.kind, j.project_id, j.payload, j.attempts, j.max_attempts, j.created_by,
+          to_jsonb(j) ->> 'org_id' as org_id`;
 
       return row ? toJob(row) : null;
     },

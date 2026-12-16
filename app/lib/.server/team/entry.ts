@@ -19,6 +19,7 @@ export const SETUP_LATER_COOKIE = 'devr_setup_later';
 /** Pages anyone can open without an account. */
 export const PUBLIC_PAGES = new Set([
   '/login',
+  '/signup',
   '/forgot',
   '/email/unsubscribe',
   LANDING_PATH,
@@ -32,7 +33,7 @@ export const PUBLIC_PAGES = new Set([
  * Public pages under a path: an app's remix page and share links (each checks its own access), and
  * "Continue with Google / GitHub" (/auth/:provider and its callback, which sign people in).
  */
-export const PUBLIC_PAGE_PREFIXES = ['/remix/', '/share/', '/auth/'];
+export const PUBLIC_PAGE_PREFIXES = ['/remix/', '/share/', '/auth/', '/verify-email/'];
 
 export function isPublicPage(pathname: string): boolean {
   return PUBLIC_PAGES.has(pathname) || PUBLIC_PAGE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
@@ -52,16 +53,19 @@ export interface EntryFacts {
   status: { hasAdmin: boolean; hasAiKey: boolean } | null;
   user: { role: 'owner' | 'admin' | 'member' } | null;
   setupDeferred: boolean;
+
+  /** Devr Cloud: anyone may sign up, so a server without an owner yet does not force first-run setup. */
+  openSignup?: boolean;
 }
 
 export function entryRedirect(facts: EntryFacts): string | null {
-  const { pathname, search = '', isPage, status, user, setupDeferred } = facts;
+  const { pathname, search = '', isPage, status, user, setupDeferred, openSignup = false } = facts;
 
   if (!isPage) {
     return null;
   }
 
-  if (status && !status.hasAdmin) {
+  if (status && !status.hasAdmin && !openSignup) {
     if (pathname === SETUP_PATH || SETUP_EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
       return null;
     }

@@ -98,7 +98,7 @@ export function sqlHostingStore(sql: Sql): HostingStore {
         insert into workspace_hosting (id, stack, github, choice, updated_by, updated_at)
         values (1, ${stack === null ? null : json(stack)}, ${json(github ?? {})},
           ${choice === null ? null : json(choice)}, ${userId}, now())
-        on conflict (id) do update set stack = excluded.stack, github = excluded.github, choice = excluded.choice,
+        on conflict (org_id, id) do update set stack = excluded.stack, github = excluded.github, choice = excluded.choice,
           updated_by = excluded.updated_by, updated_at = now()`;
     },
 

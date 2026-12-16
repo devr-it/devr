@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import { budgetState, recordUsage } from './ai-usage';
 import type { TeamUser } from './auth';
 import {
@@ -9,7 +9,8 @@ import {
   saveMemberKey,
   setAiKeysPolicy,
 } from './member-keys';
-import { type Sql, withSql } from './sql';
+import { type Sql } from './sql';
+import { beforeAll, it, ownerSql } from '~/lib/.server/team/org.test-helper';
 
 /*
  * Personal AI keys against a real database. Runs only with TEST_DATABASE_URL pointing at a
@@ -18,7 +19,7 @@ import { type Sql, withSql } from './sql';
 
 const url = process.env.TEST_DATABASE_URL;
 const env = { DATABASE_URL: url, TEAM_SECRET_KEY: 'a'.repeat(64) };
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 const accepting = (async () => new Response('{"data":[]}', { status: 200 })) as unknown as typeof fetch;
 const KEY = `sk-ant-api03-${'q'.repeat(40)}`;
 

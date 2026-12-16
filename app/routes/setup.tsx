@@ -14,6 +14,7 @@ import { MIN_PASSWORD_LENGTH } from '~/lib/.server/team/password';
 import { hasSecretKey } from '~/lib/.server/team/secrets';
 import { requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { inOrg } from '~/lib/.server/team/tenant';
 import { getSetupStatus, invalidateWorkspaceCache, listWorkspaceKeys } from '~/lib/.server/team/workspace-keys';
 import { pageTitle } from '~/lib/brand';
 import { editionName } from '~/lib/edition';
@@ -134,8 +135,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
     invalidateWorkspaceCache();
 
-    // Usually nothing is sent here (email is set up later), but a server with SMTP ready welcomes its owner.
-    await sendWelcome(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request));
+    /*
+     * Usually nothing is sent here (email is set up later), but a server with SMTP ready welcomes its owner.
+     * Nobody was signed in for this request: the email is queued in the person's organization.
+     */
+    await inOrg(result.user.orgId, () =>
+      sendWelcome(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request)),
+    );
 
     return redirect('/setup?step=ai', { headers: { 'Set-Cookie': sessionCookie(request, result.sessionToken) } });
   }

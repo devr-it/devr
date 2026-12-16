@@ -27,30 +27,6 @@ export class SecretError extends Error {
   }
 }
 
-let ready: Promise<void> | undefined;
-
-function ensureTable(sql: Sql) {
-  ready ??= sql`
-    create table if not exists team_project_secrets (
-      project_id text not null references team_projects(id) on delete cascade,
-      env text not null check (env in ('dev', 'prod')),
-      name text not null,
-      sealed text not null,
-      hint text not null,
-      updated_by text,
-      updated_at timestamptz not null default now(),
-      primary key (project_id, env, name)
-    )`.then(
-    () => undefined,
-    (error) => {
-      ready = undefined;
-      throw error;
-    },
-  );
-
-  return ready;
-}
-
 async function resolve(sql: Sql, user: TeamUser, key: unknown, needed: 'view' | 'edit') {
   if (typeof key !== 'string' || !key || key.length > 200) {
     throw new SecretError('Unknown project.', 404);
@@ -96,8 +72,6 @@ function parseName(value: unknown) {
 }
 
 export async function listProjectSecrets(sql: Sql, user: TeamUser, key: unknown): Promise<ProjectSecret[]> {
-  await ensureTable(sql);
-
   const projectId = await resolve(sql, user, key, 'view');
 
   const rows = await sql<{ name: string; env: SecretEnv; hint: string; updated_at: string; email: string | null }[]>`
@@ -124,8 +98,6 @@ export async function setProjectSecret(
   if (!hasSecretKey(env)) {
     throw new SecretError('Secrets are not set up on this server yet (TEAM_SECRET_KEY is missing).', 503);
   }
-
-  await ensureTable(sql);
 
   const projectId = await resolve(sql, user, input.project, 'edit');
   const scope = parseEnv(input.env);
@@ -166,8 +138,6 @@ export async function deleteProjectSecret(
   input: { project?: unknown; env?: unknown; name?: unknown },
   meta: RequestMeta,
 ) {
-  await ensureTable(sql);
-
   const projectId = await resolve(sql, user, input.project, 'edit');
   const scope = parseEnv(input.env);
   const name = parseName(input.name);

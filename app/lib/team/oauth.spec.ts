@@ -4,6 +4,7 @@ import {
   decideSignIn,
   isOAuthProvider,
   noAccountMessage,
+  parseIntent,
   safeReturnPath,
   type KnownPerson,
   type SignInFacts,
@@ -129,6 +130,48 @@ describe('decideSignIn', () => {
       expect(decideSignIn(facts({ inviteFromLink: null }))).toMatchObject({ reason: 'invite-invalid' });
       expect(decideSignIn(facts({ inviteFromLink: null, byEmail: ada }))).toMatchObject({ kind: 'signin' });
     });
+  });
+});
+
+describe('decideSignIn from the signup page (Devr Cloud)', () => {
+  const ada: KnownPerson = { id: 'u-ada', email: 'ada@example.com', disabled: false };
+  const base: SignInFacts = { email: 'new@example.test', linked: null, byEmail: null, inviteForEmail: null };
+
+  it('creates a new organization for an email with no account, only where signup is open', () => {
+    expect(decideSignIn({ ...base, intent: 'signup', signupOpen: true })).toEqual({ kind: 'signup' });
+    expect(decideSignIn({ ...base, intent: 'signup', signupOpen: false })).toMatchObject({ reason: 'no-account' });
+    expect(decideSignIn({ ...base, intent: 'signin', signupOpen: true })).toMatchObject({ reason: 'no-account' });
+  });
+
+  it('signs in an email that already has an account; never a second account', () => {
+    expect(decideSignIn({ ...base, email: ada.email, byEmail: ada, intent: 'signup', signupOpen: true })).toEqual({
+      kind: 'signin',
+      userId: 'u-ada',
+      link: true,
+    });
+    expect(decideSignIn({ ...base, linked: ada, intent: 'signup', signupOpen: true })).toMatchObject({
+      kind: 'signin',
+    });
+  });
+
+  it('does not pull a new person into an organization that invited their address, unless they open the link', () => {
+    const invite = { email: 'new@example.test', role: 'member' as const };
+
+    expect(decideSignIn({ ...base, inviteForEmail: invite, intent: 'signup', signupOpen: true })).toEqual({
+      kind: 'signup',
+    });
+    expect(decideSignIn({ ...base, inviteFromLink: invite, intent: 'signup', signupOpen: true })).toEqual({
+      kind: 'join',
+      invite,
+    });
+  });
+
+  it('reads the intent strictly: anything but "signup" is a sign-in', () => {
+    expect(parseIntent('signup')).toBe('signup');
+
+    for (const value of ['SIGNUP', 'signin', '', null, undefined, 1, {}]) {
+      expect(parseIntent(value)).toBe('signin');
+    }
   });
 });
 

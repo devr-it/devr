@@ -3,7 +3,8 @@ import { maskAddress } from './mime';
 import { deliverQueued, enqueueEmail, sweepDue, type DeliveryResult, type OutboxInput } from './outbox';
 import { unsubscribeToken, wantsEmail, type EmailCategory } from './preferences';
 import { createTransport, type Transport } from './transport';
-import { isTeamModeConfigured, withSql, type TeamEnv } from '~/lib/.server/team/sql';
+import { isTeamModeConfigured, withSql, withSystem, type TeamEnv } from '~/lib/.server/team/sql';
+import { currentOrgId, currentScope, inOrg } from '~/lib/.server/team/tenant';
 import { createScopedLogger } from '~/utils/logger';
 
 /*
@@ -63,8 +64,17 @@ function transportOf(mail: MailContext): Transport {
   return mail.transport ?? createTransport(mail.env as Record<string, unknown>);
 }
 
-/** Queues one email and tries to deliver it. Never throws. */
+/**
+ * Queues one email and tries to deliver it. Never throws. With message.orgId the
+ * row is queued in that organization (a signed-out flow that found the person on
+ * the system path); otherwise in the organization of the current work.
+ */
 export async function sendEmail(mail: MailContext, message: OutboxInput): Promise<SendEmailResult> {
+  if (message.orgId && currentScope().kind !== 'system' && currentOrgId() !== message.orgId) {
+    const orgId = message.orgId;
+    return inOrg(orgId, () => sendEmail(mail, message));
+  }
+
   const transport = transportOf(mail);
 
   if (transport.kind === 'none' || !isTeamModeConfigured(mail.env)) {
@@ -236,8 +246,9 @@ export function kickOutbox(
   lastSweep = now;
   sweeping = true;
 
+  // Delivers what every organization queued: the outbox worker's system path.
   waitUntil(
-    withSql(env, (sql) => sweepDue(sql, env, chosen))
+    withSystem(env, 'email.outbox', (sql) => sweepDue(sql, env, chosen))
       .then((counts) => {
         if (counts.sent || counts.failed || counts.retry) {
           logger.info(`Outbox: ${counts.sent} sent, ${counts.retry} to retry, ${counts.failed} failed`);

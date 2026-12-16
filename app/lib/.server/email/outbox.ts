@@ -7,7 +7,7 @@ import type { Sql, TeamEnv } from '~/lib/.server/team/sql';
  * The outbox: every email is a row first, then a delivery attempt. A failed
  * attempt is retried later with backoff (sweepDue, run on later requests);
  * after MAX_ATTEMPTS, or a refusal that retrying cannot fix, the row is marked
- * failed. dedupe_key is unique, so the same notice is never queued twice.
+ * failed. dedupe_key is unique per organization, so the same notice is never queued twice.
  *
  * Bodies are sealed with TEAM_SECRET_KEY while they wait (when the key is
  * set) and emptied once a row is sent or failed, so invite and reset links do
@@ -36,6 +36,9 @@ export interface OutboxInput {
   text: string;
   dedupeKey: string;
   headers?: Record<string, string>;
+
+  /** The organization the email belongs to; by default the connection's (set it on the system path). */
+  orgId?: string;
 }
 
 export type EnqueueResult = { status: 'queued'; id: string } | { status: 'duplicate' } | { status: 'invalid' };
@@ -56,9 +59,12 @@ export async function enqueueEmail(sql: Sql, env: TeamEnv, input: OutboxInput): 
   const headers = input.headers && Object.keys(input.headers).length ? sql.json(input.headers as never) : null;
 
   const rows = await sql<{ id: string }[]>`
-    insert into email_outbox (kind, to_address, subject, body_html, body_text, headers, sealed, dedupe_key)
-    values (${input.kind.slice(0, 60)}, ${to}, ${input.subject.slice(0, 500)}, ${html}, ${text}, ${headers}, ${sealed}, ${dedupeKey})
-    on conflict (dedupe_key) do nothing
+    insert into email_outbox (org_id, kind, to_address, subject, body_html, body_text, headers, sealed, dedupe_key)
+    values (
+      coalesce(${input.orgId ?? null}::text, nullif(current_setting('devr.org_id', true), '')),
+      ${input.kind.slice(0, 60)}, ${to}, ${input.subject.slice(0, 500)}, ${html}, ${text}, ${headers}, ${sealed}, ${dedupeKey}
+    )
+    on conflict (org_id, dedupe_key) do nothing
     returning id::text as id`;
 
   return rows[0] ? { status: 'queued', id: rows[0].id } : { status: 'duplicate' };

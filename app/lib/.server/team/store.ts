@@ -1,6 +1,7 @@
 import type { TeamUser } from './auth';
 import { audit } from './security';
 import type { Sql } from './sql';
+import { DEFAULT_ORG_ID } from './tenant';
 import { isAdminRole } from '~/lib/team/roles';
 
 /*
@@ -236,7 +237,28 @@ export async function allocateProjectIds(tx: Sql, requestedUrlId: string | null,
     ).map((row) => row.key),
   );
 
+  /*
+   * Project ids are unique across Devr (the primary key), but each organization
+   * sees only its own. The original organization keeps numbering 1, 2, 3...; any
+   * other gets random 12-digit ids, so an id says nothing about how many projects
+   * other organizations have, and two organizations never race for the same number.
+   */
+  const [{ org }] = await tx<{ org: string }[]>`select coalesce(current_setting('devr.org_id', true), '') as org`;
+
   let next = BigInt(max ?? '0') + 1n;
+
+  if (org && org !== DEFAULT_ORG_ID) {
+    const random = () => {
+      const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+      return 100_000_000_000n + (((BigInt(high) << 32n) | BigInt(low)) % 900_000_000_000n);
+    };
+
+    next = random();
+
+    while (used.has(String(next))) {
+      next = random();
+    }
+  }
 
   while (used.has(String(next))) {
     next++;
@@ -475,13 +497,13 @@ const handlers: Record<string, Handler> = {
         await tx`
           insert into team_project_snapshots (chat_id, message_id, snapshot)
           values (${chatId}, ${saved.chatIndex}, ${json(tx as unknown as Sql, saved)})
-          on conflict (chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
+          on conflict (org_id, chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
       }
 
       await tx`
         insert into team_project_snapshots (chat_id, message_id, snapshot)
         values (${chatId}, '', ${json(tx as unknown as Sql, snapshot)})
-        on conflict (chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
+        on conflict (org_id, chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
     });
 
     return null;
@@ -602,7 +624,7 @@ const handlers: Record<string, Handler> = {
         await tx`
           insert into team_project_snapshots (chat_id, message_id, snapshot)
           values (${chatId}, ${messageId}, ${json(txSql, record.snapshot)})
-          on conflict (chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
+          on conflict (org_id, chat_id, message_id) do update set snapshot = excluded.snapshot, updated_at = now()`;
       }
 
       return { written: written.size, skipped };

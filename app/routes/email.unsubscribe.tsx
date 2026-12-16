@@ -2,7 +2,7 @@ import { data, Form, redirect, useActionData, useLoaderData, useNavigation } fro
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { AuthCard, FormNotice, primaryButtonClass } from '~/components/team/TeamShell';
 import { CATEGORY_LABELS, unsubscribeWithToken, verifyUnsubscribeToken } from '~/lib/.server/email/preferences';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { getTeamEnv, isTeamModeConfigured, withSystem } from '~/lib/.server/team/sql';
 
 /*
  * One-click unsubscribe from optional email (billing alerts, product updates).
@@ -24,7 +24,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   }
 
   const token = tokenFrom(request);
-  const verified = await withSql(env, (sql) => verifyUnsubscribeToken(sql, token)).catch(() => null);
+
+  const verified = await withSystem(env, 'email.unsubscribe', (sql) => verifyUnsubscribeToken(sql, token)).catch(
+    () => null,
+  );
 
   return { token: verified ? token : null, label: verified ? CATEGORY_LABELS[verified.category] : null };
 }
@@ -38,7 +41,10 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
   const form = await request.formData().catch(() => null);
   const token = String(form?.get('t') ?? '') || tokenFrom(request);
-  const result = await withSql(env, (sql) => unsubscribeWithToken(sql, token)).catch(() => null);
+
+  const result = await withSystem(env, 'email.unsubscribe', (sql) => unsubscribeWithToken(sql, token)).catch(
+    () => null,
+  );
 
   if (!result) {
     return data({ done: false, label: null }, { status: 400 });

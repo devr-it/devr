@@ -47,6 +47,9 @@ export type CreditCheck = CreditRefusal | CreditAllowance;
 export interface EditionUser {
   id: string;
   role: string;
+
+  /** The person's organization (billing is per organization). */
+  orgId?: string;
   email?: string;
   name?: string;
 }
@@ -62,6 +65,12 @@ export interface MeteredCall {
 }
 
 export type BillingRoute = 'summary' | 'checkout' | 'portal' | 'webhook';
+
+/**
+ * Devr Cloud signup (docs/sign-in.md): 'page' (what /signup shows), 'email'
+ * (the email form), 'verify' (a verification link) and 'resend' (another link).
+ */
+export type SignupAction = 'page' | 'email' | 'verify' | 'resend';
 
 export interface BillingRequest {
   request: Request;
@@ -95,6 +104,12 @@ export interface Edition {
    * anyone the Cloud edition does not let in, gets a plain 404.
    */
   handlePlatform(action: string, request: BillingRequest): Promise<Response>;
+
+  /** Anyone may create an account and a new organization (/signup, "Continue with" from there). */
+  readonly openSignup: boolean;
+
+  /** Signup and email verification; Community answers 404. */
+  handleSignup(action: SignupAction, request: BillingRequest): Promise<Response>;
 }
 
 const notFound = () => Response.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -108,4 +123,6 @@ export const COMMUNITY_EDITION: Edition = Object.freeze({
   creditsFor: () => 0,
   handleBilling: async () => notFound(),
   handlePlatform: async () => notFound(),
+  openSignup: false,
+  handleSignup: async () => notFound(),
 });

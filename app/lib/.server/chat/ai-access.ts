@@ -16,6 +16,7 @@ import { createSpendMeter, type SpendMeter } from '~/lib/.server/llm/spend-meter
 import type { TeamUser } from '~/lib/.server/team/auth';
 import { hasTeamAiKeys, keysForRequest, withoutTeamAiKeys } from '~/lib/.server/team/member-keys';
 import type { TeamEnv } from '~/lib/.server/team/sql';
+import { currentOrgId, inOrg } from '~/lib/.server/team/tenant';
 import { getApiKeysFromCookie } from '~/lib/api/cookies';
 import type { BudgetBlock, SpendSoFar } from '~/lib/team/ai-usage';
 import { callCost } from '~/lib/team/model-prices';
@@ -118,6 +119,9 @@ export async function checkSpending(options: {
 
 type MeterSteps = Parameters<SpendMeter['requestUsdWith']>[0];
 
+export const EMAIL_UNVERIFIED_MESSAGE =
+  'Confirm your email to start building: open the link we sent you, or use “Send a new link” at the bottom of the page.';
+
 export interface CreditGate {
   /** The 402 to answer with instead of calling a model, or null. */
   refusal: ApiError | null;
@@ -136,6 +140,14 @@ export interface CreditGate {
  * per-build limits (checkSpending) apply in both.
  */
 export async function checkCredits(options: { teamEnv: TeamEnv; teamUser: TeamUser | undefined }): Promise<CreditGate> {
+  // Signed up with an email address that is not confirmed yet (Devr Cloud): nothing is built until it is.
+  if (options.teamUser?.emailUnverified) {
+    return {
+      refusal: new ApiError(EMAIL_UNVERIFIED_MESSAGE, { status: 403, code: 'email_unverified', isRetryable: false }),
+      stopAtZero: () => null,
+    };
+  }
+
   const edition = await getEdition(options.teamEnv);
   const check = await edition.checkCredits(options.teamEnv, options.teamUser);
 
@@ -174,6 +186,17 @@ export async function flushMeteredUsage(
     return;
   }
 
+  /*
+   * Usage is often flushed from a stream callback, which may run outside the request's scope:
+   * it is saved and charged in the person's own organization, explicitly (docs/organizations.md).
+   */
+  await inOrg(teamUser.orgId ?? currentOrgId(), () => saveAndCharge(teamEnv, rows));
+}
+
+async function saveAndCharge(
+  teamEnv: TeamEnv,
+  rows: Array<ReturnType<SpendMeter['take']>[number] & { ownKey: boolean }>,
+): Promise<void> {
   await saveUsage(teamEnv, rows);
 
   const edition = await getEdition(teamEnv);

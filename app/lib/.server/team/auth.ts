@@ -1,3 +1,4 @@
+import { defaultOrgName } from './organizations';
 import {
   hashPassword,
   hasUsablePassword,
@@ -15,7 +16,8 @@ import {
   THROTTLE_WINDOW_MINUTES,
   type RequestMeta,
 } from './security';
-import { normalizeEmail, withSql, type Sql, type TeamEnv } from './sql';
+import { normalizeEmail, withSql, withSystem, type Sql, type TeamEnv } from './sql';
+import { DEFAULT_ORG_ID } from './tenant';
 
 export const SESSION_COOKIE = 'devr_team_session';
 
@@ -32,6 +34,12 @@ export interface TeamUser {
   name: string;
   role: TeamRole;
 
+  /** The person's organization (docs/organizations.md); requests run scoped to it. */
+  orgId?: string;
+
+  /** Signed up with an email address and has not confirmed it yet (Devr Cloud): may not build. */
+  emailUnverified?: boolean;
+
   /** Changes whenever the member's photo changes (cache key for /api/account/photo); null without a photo. */
   photoVersion?: string | null;
 }
@@ -41,6 +49,9 @@ export interface NewAccount {
   id: string;
   email: string;
   name: string;
+
+  /** The person's organization: emails about the account are queued there. */
+  orgId?: string;
 }
 
 /* ---------- cookies ---------- */
@@ -127,8 +138,10 @@ export async function getUserForToken(sql: Sql, token: string | undefined): Prom
 
   const tokenHash = await sha256Hex(token);
 
-  const rows = await sql<(TeamUser & { stale: boolean; photo_version: string | null })[]>`
-    select u.id, u.email, u.name, u.role, u.photo_updated_at::text as photo_version,
+  const rows = await sql<
+    (TeamUser & { stale: boolean; photo_version: string | null; org_id: string; email_unverified: boolean })[]
+  >`
+    select u.id, u.email, u.name, u.role, u.photo_updated_at::text as photo_version, u.org_id, u.email_unverified,
       s.last_seen_at < now() - interval '5 minutes' as stale
     from team_sessions s
     join team_users u on u.id = s.user_id
@@ -147,7 +160,15 @@ export async function getUserForToken(sql: Sql, token: string | undefined): Prom
     await sql`update team_sessions set last_seen_at = now() where token_hash = ${tokenHash}`;
   }
 
-  return { id: row.id, email: row.email, name: row.name, role: row.role, photoVersion: row.photo_version };
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role: row.role,
+    photoVersion: row.photo_version,
+    orgId: row.org_id,
+    emailUnverified: row.email_unverified,
+  };
 }
 
 export async function getUserFromRequest(env: TeamEnv, request: Request): Promise<TeamUser | null> {
@@ -157,18 +178,18 @@ export async function getUserFromRequest(env: TeamEnv, request: Request): Promis
     return null;
   }
 
-  return withSql(env, (sql) => getUserForToken(sql, token));
+  // The session token is the only thing known yet: looked up across organizations.
+  return withSystem(env, 'auth.session', (sql) => getUserForToken(sql, token));
 }
 
 export async function createSession(sql: Sql, userId: string, meta?: RequestMeta): Promise<string> {
   const token = randomToken();
 
   await sql`
-    insert into team_sessions (token_hash, user_id, expires_at, ip, user_agent)
-    values (
-      ${await sha256Hex(token)}, ${userId}, now() + make_interval(days => ${SESSION_DAYS}),
+    insert into team_sessions (org_id, token_hash, user_id, expires_at, ip, user_agent)
+    select org_id, ${await sha256Hex(token)}, id, now() + make_interval(days => ${SESSION_DAYS}),
       ${meta?.ip ?? null}, ${meta?.userAgent ?? null}
-    )`;
+    from team_users where id = ${userId}`;
 
   // Opportunistic cleanup keeps the table small without a scheduled job.
   await sql`delete from team_sessions where expires_at < now()`;
@@ -314,7 +335,7 @@ export async function login(
     return { ok: false, error: 'Wrong email or password.' };
   }
 
-  return withSql(env, async (sql) => {
+  return withSystem(env, 'auth.login', async (sql) => {
     // Checked before hashing, so a flood of guesses costs the server almost nothing.
     if (isThrottled(await recentFailures(sql, email, meta.ip))) {
       await audit(sql, { actorEmail: email, action: 'login.throttled', ip: meta.ip });
@@ -428,7 +449,7 @@ export async function createInvite(
 }
 
 export async function getInvite(env: TeamEnv, token: string): Promise<InviteSummary | null> {
-  return withSql(env, async (sql) => {
+  return withSystem(env, 'auth.invite', async (sql) => {
     const rows = await sql<InviteSummary[]>`
       select email, role, expires_at, created_at from team_invites
       where token_hash = ${await sha256Hex(token)} and used_at is null and expires_at > now()`;
@@ -459,10 +480,11 @@ export async function acceptInvite(
   const passwordHash = await hashPassword(password as string);
   const tokenHash = await sha256Hex(token);
 
-  return withSql(env, async (sql) => {
+  // The invite names the organization the person joins.
+  return withSystem(env, 'auth.invite', async (sql) => {
     const joined = await sql.begin(async (tx) => {
-      const [invite] = await tx<{ email: string; role: TeamRole }[]>`
-        select email, role from team_invites
+      const [invite] = await tx<{ email: string; role: TeamRole; org_id: string }[]>`
+        select email, role, org_id from team_invites
         where token_hash = ${tokenHash} and used_at is null and expires_at > now()
         for update`;
 
@@ -471,8 +493,8 @@ export async function acceptInvite(
       }
 
       const [user] = await tx<{ id: string }[]>`
-        insert into team_users (email, name, password_hash, role)
-        values (${invite.email}, ${name}, ${passwordHash}, ${invite.role})
+        insert into team_users (org_id, email, name, password_hash, role)
+        values (${invite.org_id}, ${invite.email}, ${name}, ${passwordHash}, ${invite.role})
         on conflict (email) do nothing
         returning id`;
 
@@ -482,11 +504,15 @@ export async function acceptInvite(
 
       await tx`update team_invites set used_at = now(), used_by = ${user.id} where token_hash = ${tokenHash}`;
 
-      return { id: user.id, email: invite.email };
+      return { id: user.id, email: invite.email, orgId: invite.org_id };
     });
 
     if (!joined) {
-      return { ok: false as const, error: 'This invite link is no longer valid. Ask your admin for a new one.' };
+      return {
+        ok: false as const,
+        error:
+          'This invite link is no longer valid, or this email already has an account. Ask your admin for a new one.',
+      };
     }
 
     await audit(sql, { actorId: joined.id, actorEmail: joined.email, action: 'invite.accept', ip: meta?.ip });
@@ -494,7 +520,7 @@ export async function acceptInvite(
     return {
       ok: true as const,
       sessionToken: await createSession(sql, joined.id, meta),
-      user: { id: joined.id, email: joined.email, name },
+      user: { id: joined.id, email: joined.email, name, orgId: joined.orgId },
     };
   });
 }
@@ -547,7 +573,7 @@ export async function createPasswordReset(
 }
 
 export async function getPasswordReset(env: TeamEnv, token: string): Promise<{ email: string } | null> {
-  return withSql(env, async (sql) => {
+  return withSystem(env, 'auth.reset', async (sql) => {
     const rows = await sql<{ email: string }[]>`
       select u.email from team_password_resets r join team_users u on u.id = r.user_id
       where r.token_hash = ${await sha256Hex(token)} and r.used_at is null and r.expires_at > now()
@@ -572,7 +598,7 @@ export async function redeemPasswordReset(
   const passwordHash = await hashPassword(password as string);
   const tokenHash = await sha256Hex(token);
 
-  return withSql(env, async (sql) => {
+  return withSystem(env, 'auth.reset', async (sql) => {
     const userId = await sql.begin(async (tx) => {
       const [reset] = await tx<{ user_id: string }[]>`
         select r.user_id from team_password_resets r join team_users u on u.id = r.user_id
@@ -603,8 +629,8 @@ export async function redeemPasswordReset(
     }
 
     const [user] = await sql<
-      { email: string; name: string }[]
-    >`select email, name from team_users where id = ${userId}`;
+      { email: string; name: string; org_id: string }[]
+    >`select email, name, org_id from team_users where id = ${userId}`;
 
     // A fresh password also clears any sign-in lockout for that account.
     await sql`delete from team_login_attempts where email = ${user?.email ?? ''}`;
@@ -613,7 +639,7 @@ export async function redeemPasswordReset(
     return {
       ok: true as const,
       sessionToken: await createSession(sql, userId, meta),
-      user: { id: userId, email: user?.email ?? '', name: user?.name ?? '' },
+      user: { id: userId, email: user?.email ?? '', name: user?.name ?? '', orgId: user?.org_id },
     };
   });
 }
@@ -883,7 +909,8 @@ export async function createFirstAdmin(
 
   const passwordHash = await hashPassword(input.password as string);
 
-  return withSql(env, async (sql) => {
+  // Before anyone exists there is no organization to scope to; the first owner owns 'default'.
+  return withSystem(env, 'auth.setup', async (sql) => {
     const created = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(${FIRST_ADMIN_LOCK})`;
 
@@ -895,10 +922,16 @@ export async function createFirstAdmin(
       }
 
       const [user] = await tx<{ id: string }[]>`
-        insert into team_users (email, name, password_hash, role)
-        values (${email}, ${name}, ${passwordHash}, 'owner')
+        insert into team_users (org_id, email, name, password_hash, role)
+        values (${DEFAULT_ORG_ID}, ${email}, ${name}, ${passwordHash}, 'owner')
         on conflict (email) do nothing
         returning id`;
+
+      if (user) {
+        await tx`
+          update organizations set owner_id = ${user.id}, name = ${defaultOrgName(name, email)}
+          where id = ${DEFAULT_ORG_ID}`;
+      }
 
       return user ? user.id : ('taken' as const);
     });
@@ -917,7 +950,7 @@ export async function createFirstAdmin(
     return {
       ok: true as const,
       sessionToken: await createSession(sql, created, meta),
-      user: { id: created, email, name },
+      user: { id: created, email, name, orgId: DEFAULT_ORG_ID },
     };
   });
 }

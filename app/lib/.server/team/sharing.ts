@@ -1,7 +1,7 @@
 import { appUrl, resolveProject } from './apps';
 import type { TeamUser } from './auth';
 import { audit, type RequestMeta } from './security';
-import type { Sql, TeamEnv } from './sql';
+import { withOrg, withSystem, type Sql, type TeamEnv } from './sql';
 import { allocateProjectIds, getProjectAccess } from './store';
 import { getMessageText, type AnyMessage } from '~/lib/persistence/messageMigration';
 import { briefCard, isAppCategory, type AppCategory } from '~/lib/team/brief';
@@ -59,7 +59,7 @@ export async function setMadeWithBadge(sql: Sql, user: TeamUser, value: unknown,
   await sql`
     insert into workspace_prefs (id, made_with_badge, updated_by)
     values (1, ${value}, ${user.id})
-    on conflict (id) do update set made_with_badge = excluded.made_with_badge,
+    on conflict (org_id, id) do update set made_with_badge = excluded.made_with_badge,
       updated_by = excluded.updated_by, updated_at = now()`;
 
   await audit(sql, {
@@ -346,39 +346,65 @@ export async function ogCardFor(sql: Sql, env: TeamEnv, kind: unknown, key: unkn
  * files left out. The app's records, users, uploads, project secrets and
  * conversation stay with the original.
  */
-export async function remixApp(sql: Sql, user: TeamUser, slug: unknown, meta?: RequestMeta) {
+export async function remixApp(env: TeamEnv, user: TeamUser, slug: unknown, meta?: RequestMeta) {
   if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) {
     throw new ShareError('Unknown app.', 404);
   }
 
-  const [app] = await sql<
-    {
-      id: string;
-      name: string;
-      remixable: boolean;
-      project_id: string;
-      project_name: string | null;
-      author: string | null;
-    }[]
-  >`
-    select a.id, a.name, a.remixable, a.project_id, p.description as project_name,
-      coalesce(owner.name, creator.name) as author
-    ${appJoins(sql)}
-    where a.slug = ${slug}`;
+  /*
+   * The app may belong to another organization (a public remix link): its code is
+   * read in its own organization, and the copy is made in the person's. Only a
+   * remixable app crosses organizations; library items stay with their own.
+   */
+  const sourceOrg = await publicAppOrg(env, { slug, viewerOrgId: user.orgId ?? null });
 
-  if (!app) {
+  if (!sourceOrg) {
     throw new ShareError('Unknown app.', 404);
   }
 
-  if (!app.remixable && (await getProjectAccess(sql, user, app.project_id)) === 'none') {
-    throw new ShareError('The owner of this app has not made it remixable.', 403);
-  }
+  const sameOrg = sourceOrg === user.orgId;
 
-  const [saved] = await sql<{ snapshot: { files?: Record<string, never> } | null; messages: unknown[] }[]>`
-    select s.snapshot, p.messages
-    from team_projects p
-    left join team_project_snapshots s on s.chat_id = p.id and s.message_id = ''
-    where p.id = ${app.project_id}`;
+  const source = await withOrg(env, sourceOrg, async (sql) => {
+    const [app] = await sql<
+      {
+        id: string;
+        name: string;
+        remixable: boolean;
+        project_id: string;
+        project_name: string | null;
+        author: string | null;
+      }[]
+    >`
+      select a.id, a.name, a.remixable, a.project_id, p.description as project_name,
+        coalesce(owner.name, creator.name) as author
+      ${appJoins(sql)}
+      where a.slug = ${slug}`;
+
+    if (!app) {
+      throw new ShareError('Unknown app.', 404);
+    }
+
+    if (!app.remixable && (!sameOrg || (await getProjectAccess(sql, user, app.project_id)) === 'none')) {
+      throw new ShareError('The owner of this app has not made it remixable.', 403);
+    }
+
+    const [saved] = await sql<{ snapshot: { files?: Record<string, never> } | null; messages: unknown[] }[]>`
+      select s.snapshot, p.messages
+      from team_projects p
+      left join team_project_snapshots s on s.chat_id = p.id and s.message_id = ''
+      where p.id = ${app.project_id}`;
+
+    const library = sameOrg
+      ? (
+          await sql<{ item_id: string }[]>`
+            select item_id from team_project_library where project_id = ${app.project_id}`
+        ).map((row) => row.item_id)
+      : [];
+
+    return { app, saved, library };
+  });
+
+  const { app, saved, library } = source;
 
   const sourceFiles =
     saved?.snapshot?.files && Object.keys(saved.snapshot.files).length > 0
@@ -395,34 +421,85 @@ export async function remixApp(sql: Sql, user: TeamUser, slug: unknown, meta?: R
   const messages = await buildRemixMessages(selection.files, { appName, author: app.author, slug });
   const name = remixName(appName);
 
-  const created = await sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(727002)`;
+  const created = await withOrg(env, user.orgId ?? '', async (sql) => {
+    const made = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(727002)`;
 
-    const { id, urlId } = await allocateProjectIds(tx as unknown as Sql, null, true);
+      const { id, urlId } = await allocateProjectIds(tx as unknown as Sql, null, true);
 
-    await tx`
-      insert into team_projects (id, url_id, description, messages, timestamp, metadata, owner_id, remix_of)
-      values (${id}, ${urlId}, ${name}, ${tx.json(messages as never)}, ${new Date().toISOString()}, null,
-        ${user.id}, ${app.id})`;
+      await tx`
+        insert into team_projects (id, url_id, description, messages, timestamp, metadata, owner_id, remix_of)
+        values (${id}, ${urlId}, ${name}, ${tx.json(messages as never)}, ${new Date().toISOString()}, null,
+          ${user.id}, ${sameOrg ? app.id : null})`;
 
-    // The design system and skills it was built with come along: they are workspace library items.
-    await tx`
-      insert into team_project_library (project_id, item_id)
-      select ${id}, item_id from team_project_library where project_id = ${app.project_id}`;
+      // The design system and skills it was built with come along (library items of the same organization).
+      if (library.length) {
+        await tx`
+          insert into team_project_library (project_id, item_id)
+          select ${id}, id from team_library where id in ${tx(library)}`;
+      }
 
-    await tx`update studio_apps set remix_count = remix_count + 1 where id = ${app.id}`;
+      return { id, urlId: urlId ?? id };
+    });
 
-    return { id, urlId: urlId ?? id };
+    await audit(sql, {
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'app.remix',
+      target: `${slug} → project ${made.id}`,
+      ip: meta?.ip,
+      detail: { files: selection.files.length, skipped: selection.skipped, redacted: selection.redacted },
+    });
+
+    return made;
   });
 
-  await audit(sql, {
-    actorId: user.id,
-    actorEmail: user.email,
-    action: 'app.remix',
-    target: `${slug} → project ${created.id}`,
-    ip: meta?.ip,
-    detail: { files: selection.files.length, skipped: selection.skipped, redacted: selection.redacted },
-  });
+  await withOrg(
+    env,
+    sourceOrg,
+    (sql) => sql`update studio_apps set remix_count = remix_count + 1 where id = ${app.id}`,
+  );
 
   return { ...created, name, files: selection.files.length, skipped: selection.skipped, redacted: selection.redacted };
+}
+
+/**
+ * The organization of an app reached from outside it (remix page, share link,
+ * share card), on the system path: only the organization's id comes back, and
+ * only for an app that is public that way (remixable by slug, shared by token),
+ * or by slug when the viewer's own organization owns it.
+ */
+export async function publicAppOrg(
+  env: TeamEnv,
+  by: { slug: string; viewerOrgId?: string | null; remixableOnly?: boolean } | { token: string },
+): Promise<string | null> {
+  if ('token' in by) {
+    if (!isShareToken(by.token)) {
+      return null;
+    }
+
+    const [row] = await withSystem(
+      env,
+      'apps.lookup',
+      (sql) => sql<{ org_id: string }[]>`select org_id from studio_apps where share_token = ${by.token}`,
+    );
+
+    return row?.org_id ?? null;
+  }
+
+  if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(by.slug)) {
+    return null;
+  }
+
+  const viewer = by.remixableOnly ? null : (by.viewerOrgId ?? null);
+
+  const [row] = await withSystem(
+    env,
+    'apps.lookup',
+    (sql) => sql<{ org_id: string }[]>`
+      select org_id from studio_apps
+      where slug = ${by.slug} and (remixable or org_id = ${viewer}::text)`,
+  );
+
+  return row?.org_id ?? null;
 }

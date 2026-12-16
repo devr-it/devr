@@ -5,7 +5,7 @@ import type { Sql } from '~/lib/.server/team/sql';
  * Email tables, created with the team schema (both editions):
  *
  * - email_outbox: every email Devr sends, queued first and then delivered;
- *   dedupe_key is unique, so the same notice (a webhook delivered twice, a
+ *   dedupe_key is unique per organization, so the same notice (a webhook delivered twice, a
  *   double click) is only ever sent once. Bodies are emptied once a row is
  *   sent or given up on, and sealed with TEAM_SECRET_KEY while they wait when
  *   that key is set (invite and reset links are in them).

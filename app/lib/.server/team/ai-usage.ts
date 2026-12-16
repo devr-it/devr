@@ -119,7 +119,7 @@ export async function saveBudgets(
     insert into ai_budgets
       (id, per_build_usd, per_person_daily_usd, per_person_monthly_usd, workspace_monthly_usd, updated_by, updated_at)
     values (1, ${perBuildUsd}, ${perPersonDailyUsd}, ${perPersonMonthlyUsd}, ${workspaceMonthlyUsd}, ${user.id}, now())
-    on conflict (id) do update set
+    on conflict (org_id, id) do update set
       per_build_usd = excluded.per_build_usd,
       per_person_daily_usd = excluded.per_person_daily_usd,
       per_person_monthly_usd = excluded.per_person_monthly_usd,

@@ -8,9 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rows = vi.hoisted(() => ({ perPerson: true, saved: false }));
 
-vi.mock('./sql', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  withSql: (_env: unknown, fn: (sql: unknown) => unknown) => {
+vi.mock('./sql', async (importOriginal) => {
+  const withSql = (_env: unknown, fn: (sql: unknown) => unknown) => {
     const sql = (strings: TemplateStringsArray | unknown) => {
       if (!Array.isArray((strings as TemplateStringsArray).raw)) {
         return strings;
@@ -30,8 +29,14 @@ vi.mock('./sql', async (importOriginal) => ({
     };
 
     return fn(sql);
-  },
-}));
+  };
+
+  return {
+    ...(await importOriginal<object>()),
+    withSql,
+    withSystem: (env: unknown, _reason: string, fn: (sql: unknown) => unknown) => withSql(env, fn),
+  };
+});
 
 const { getSetupStatus, invalidateWorkspaceCache } = await import('./workspace-keys');
 

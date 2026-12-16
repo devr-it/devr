@@ -21,6 +21,7 @@ import { RailwayProvider } from '../app/lib/.server/infra/railway.ts';
 import { ensureInfraSchema } from '../app/lib/.server/infra/schema.ts';
 import { sqlInfraStore } from '../app/lib/.server/infra/store.ts';
 import { appAddressConfig } from '../apphost/app-address.mjs';
+import { DEFAULT_ORG_ID, singleTenancy } from '../apphost/tenancy.mjs';
 
 export const VERSION = '1';
 
@@ -113,9 +114,14 @@ export function connectionVariablesFrom(sql, env) {
   };
 }
 
-export function createWorker({ sql, env, workerId, transport, logger = console }) {
+/**
+ * @param sql the job's connection: with `tenancy` (tenancy.mjs) it is scoped to the organization of the job
+ *   running now, so a job reads only its organization's keys, hosting and projects
+ * @param tenancy createTenancy(...) or singleTenancy(sql); claiming jobs and heartbeats use its system path
+ */
+export function createWorker({ sql, env, workerId, transport, logger = console, tenancy = singleTenancy(sql) }) {
   const store = sqlInfraStore(sql);
-  const queue = sqlJobQueue(sql);
+  const queue = sqlJobQueue(tenancy.system);
   const hosting = sqlHostingStore(sql);
 
   const handlers = {
@@ -139,6 +145,9 @@ export function createWorker({ sql, env, workerId, transport, logger = console }
       runNext(queue, handlers, {
         workerId,
         logger: { warn: (m, d) => logger.warn(m, d ?? {}), error: (m, d) => logger.error(m, d ?? {}) },
+
+        // Before the Studio added organizations a job has none: everything is the one organization.
+        inScope: (job, fn) => tenancy.run(job.orgId ?? DEFAULT_ORG_ID, fn),
         onFailed: async (job, message) => {
           if (job.kind === 'github-export') {
             await recordExportFailure(hosting, job, message);
@@ -148,10 +157,11 @@ export function createWorker({ sql, env, workerId, transport, logger = console }
         },
       }),
     heartbeat: async () => {
-      await sql`
+      const system = tenancy.system;
+      await system`
         insert into devr_workers (id, seen_at, version) values (${workerId}, now(), ${VERSION})
         on conflict (id) do update set seen_at = now(), version = excluded.version`;
-      await sql`delete from devr_workers where seen_at < now() - interval '1 day'`;
+      await system`delete from devr_workers where seen_at < now() - interval '1 day'`;
     },
   };
 }

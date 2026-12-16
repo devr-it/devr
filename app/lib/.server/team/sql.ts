@@ -1,7 +1,18 @@
 import postgres from 'postgres';
 import { ensureBackupTables } from './app-backups-sql';
+import { applyTenancy, ensureOrganizations, tenantRoleStatus, type TenantRoleStatus } from './org-schema';
+import {
+  asSystem,
+  currentScope,
+  DEFAULT_ORG_ID,
+  inOrg,
+  scopeSettings,
+  type SystemReason,
+  type TenantScope,
+} from './tenant';
 import { ensureEmailSchema } from '~/lib/.server/email/schema';
 import { ensureInfraSchema } from '~/lib/.server/infra/schema';
+import { editionName } from '~/lib/edition';
 
 /*
  * Team mode stores users, sessions and projects in Postgres.
@@ -47,26 +58,126 @@ export function isTeamModeConfigured(env: TeamEnv): boolean {
   return typeof env.DATABASE_URL === 'string' && env.DATABASE_URL.length > 0;
 }
 
-let schemaReady = false;
+let ready: Promise<TenantRoleStatus> | null = null;
 
+/** Test hook: forget that the schema is ready (a spec that drops tables runs ensureSchema again). */
+export function resetSchemaReady() {
+  ready = null;
+}
+
+function connect(env: TeamEnv, connection?: Record<string, string>): Sql {
+  return postgres(env.DATABASE_URL as string, {
+    max: 1,
+    connect_timeout: 10,
+    idle_timeout: 5,
+    onnotice: () => undefined,
+    ...(connection ? { connection } : {}),
+  }) as unknown as Sql;
+}
+
+/*
+ * Schema changes run once per process on a connection of their own, as the
+ * login role (the table owner) on the system path. They also find out whether
+ * request connections can switch to the tenant role (see org-schema.ts).
+ */
+function schemaReadyFor(env: TeamEnv): Promise<TenantRoleStatus> {
+  ready ??= (async () => {
+    const sql = connect(env, { 'devr.system': 'on', application_name: 'devr-migrations' });
+
+    try {
+      await ensureSchema(sql, env);
+
+      const status = await tenantRoleStatus(sql);
+
+      if (!status.enforced) {
+        const message =
+          'Row-level security is not enforced: the database login bypasses it and the devr_tenant role could not be ' +
+          'set up. Give the login CREATEROLE once, or connect with a role that does not bypass row-level security.';
+
+        if (editionName(env) === 'cloud') {
+          throw new Error(message);
+        }
+
+        console.error(message);
+      }
+
+      return status;
+    } finally {
+      await sql.end({ timeout: 2 }).catch(() => undefined);
+    }
+  })().catch((error) => {
+    ready = null;
+    throw error;
+  });
+
+  return ready;
+}
+
+/*
+ * Every request connection carries its scope as startup settings, so they hold
+ * for every query on it (and on a reconnect): the tenant role (row-level security
+ * applies even when the login is a superuser), the organization, or the system flag.
+ */
+async function openScoped(env: TeamEnv, scope: TenantScope): Promise<Sql> {
+  const status = await schemaReadyFor(env);
+  const settings = scopeSettings(scope);
+
+  const connection: Record<string, string> = {
+    'devr.org_id': settings.orgId,
+    'devr.system': settings.system,
+    application_name: scope.kind === 'system' ? `devr-system:${scope.reason}` : 'devr',
+  };
+
+  if (status.role) {
+    connection.role = status.role;
+  }
+
+  return connect(env, connection);
+}
+
+/**
+ * Runs fn on a connection scoped to the current work: the organization of the
+ * request (see tenant.ts), the system path inside asSystem, or no organization
+ * at all (tenant tables are then empty and refuse writes).
+ */
 export async function withSql<T>(env: TeamEnv, fn: (sql: Sql) => Promise<T>): Promise<T> {
   if (!isTeamModeConfigured(env)) {
     throw new Error('DATABASE_URL is not configured');
   }
 
-  const sql = postgres(env.DATABASE_URL as string, {
-    max: 1,
-    connect_timeout: 10,
-    idle_timeout: 5,
-    onnotice: () => undefined,
-  }) as unknown as Sql;
+  const sql = await openScoped(env, currentScope());
 
   try {
-    if (!schemaReady) {
-      await ensureSchema(sql, env);
-      schemaReady = true;
-    }
+    return await fn(sql);
+  } finally {
+    await sql.end({ timeout: 2 }).catch(() => undefined);
+  }
+}
 
+/** fn in one organization, with a connection scoped to it. */
+export function withOrg<T>(env: TeamEnv, orgId: string, fn: (sql: Sql) => Promise<T>): Promise<T> {
+  return inOrg(orgId, () => withSql(env, fn));
+}
+
+/** fn on the audited system path (across organizations), for one of SYSTEM_REASONS. */
+export function withSystem<T>(env: TeamEnv, reason: SystemReason, fn: (sql: Sql) => Promise<T>): Promise<T> {
+  return asSystem(reason, () => withSql(env, fn));
+}
+
+/**
+ * The table owner's connection, for schema changes only (tests empty tables with
+ * it). Not for request work: nothing is scoped on it.
+ */
+export async function withSchemaOwner<T>(env: TeamEnv, fn: (sql: Sql) => Promise<T>): Promise<T> {
+  if (!isTeamModeConfigured(env)) {
+    throw new Error('DATABASE_URL is not configured');
+  }
+
+  await schemaReadyFor(env);
+
+  const sql = connect(env, { 'devr.system': 'on', application_name: 'devr-migrations' });
+
+  try {
     return await fn(sql);
   } finally {
     await sql.end({ timeout: 2 }).catch(() => undefined);
@@ -561,7 +672,8 @@ export async function ensureSchema(sql: Sql, env: TeamEnv) {
         select id from team_users where role = 'admin' and disabled = false order by created_at limit 1
       )
       and not exists (select 1 from team_users where role = 'owner')`;
-    await tx`create unique index if not exists team_users_one_owner on team_users ((true)) where role = 'owner'`;
+
+    // At most one owner: per organization since 2026-12 (org-schema.ts replaces the old server-wide index).
 
     /*
      * AI key modes: 'shared' (the organization's key only), 'shared-byok' (organization key,
@@ -603,10 +715,78 @@ export async function ensureSchema(sql: Sql, env: TeamEnv) {
         unique (provider, subject)
       )`;
     await tx`create index if not exists team_identities_user_idx on team_identities(user_id)`;
+
+    // Build timings, project secrets, data checkpoints and QA snapshots (once created on first use).
+    await tx`
+    create table if not exists team_build_timings (
+      id bigserial primary key,
+      first_file_ms integer,
+      preview_ms integer,
+      done_ms integer not null,
+      first_build boolean not null default false,
+      created_at timestamptz not null default now()
+    )`;
+
+    await tx`
+    create table if not exists team_project_secrets (
+      project_id text not null references team_projects(id) on delete cascade,
+      env text not null check (env in ('dev', 'prod')),
+      name text not null,
+      sealed text not null,
+      hint text not null,
+      updated_by text,
+      updated_at timestamptz not null default now(),
+      primary key (project_id, env, name)
+    )`;
+
+    await tx`
+    create table if not exists team_data_checkpoints (
+      project_id text not null references team_projects(id) on delete cascade,
+      message_id text not null,
+      users jsonb not null,
+      records jsonb not null,
+      user_count int not null,
+      record_count int not null,
+      created_at timestamptz not null default now(),
+      primary key (project_id, message_id)
+    )`;
+
+    await tx`
+    create table if not exists team_qa_snapshots (
+      project_id text primary key references team_projects(id) on delete cascade,
+      app_id uuid not null,
+      users jsonb not null,
+      records jsonb not null,
+      file_ids jsonb not null,
+      invite_ids jsonb not null,
+      created_at timestamptz not null default now()
+    )`;
+
+    /*
+     * Devr Cloud signup (app/cloud/.server/signup.ts): one-time email verification links,
+     * stored as a hash, valid 24 hours. Community never writes to it.
+     */
+    await tx`
+      create table if not exists email_verifications (
+        token_hash text primary key,
+        user_id uuid not null references team_users(id) on delete cascade,
+        email text not null,
+        created_at timestamptz not null default now(),
+        expires_at timestamptz not null,
+        used_at timestamptz
+      )`;
+
+    // True only for people who signed up with an email address and have not opened the link yet.
+    await tx`alter table team_users add column if not exists email_unverified boolean not null default false`;
+
+    // Organizations, org_id on every tenant table and forced row-level security (org-schema.ts).
+    await ensureOrganizations(tx as unknown as Sql);
+    await applyTenancy(tx as unknown as Sql);
   });
 
   const { seedLibrary } = await import('./library');
   await seedLibrary(sql);
+
   await bootstrapAdmin(sql, env);
 }
 
@@ -633,9 +813,13 @@ async function bootstrapAdmin(sql: Sql, env: TeamEnv) {
   const name = typeof env.ADMIN_NAME === 'string' && env.ADMIN_NAME.trim() ? env.ADMIN_NAME.trim() : 'Admin';
 
   await sql`
-    insert into team_users (email, name, password_hash, role)
-    values (${email}, ${name}, ${await hashPassword(password)}, 'owner')
+    insert into team_users (org_id, email, name, password_hash, role)
+    values (${DEFAULT_ORG_ID}, ${email}, ${name}, ${await hashPassword(password)}, 'owner')
     on conflict (email) do nothing`;
+  await sql`
+    update organizations set owner_id = (select id from team_users where email = ${email}),
+      name = ${`${name.split(' ')[0]}'s team`}
+    where id = ${DEFAULT_ORG_ID} and owner_id is null`;
 }
 
 export function normalizeEmail(value: unknown): string {

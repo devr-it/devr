@@ -9,8 +9,15 @@ import { localDateTime, stableDate, stableDateTime, timeAgo, type TimeAgoOptions
 export function TimeAgo({
   value,
   empty = 'never',
+  exactOnHover = false,
   ...options
-}: { value: string | number | Date | null | undefined; empty?: string } & TimeAgoOptions) {
+}: {
+  value: string | number | Date | null | undefined;
+  empty?: string;
+
+  /** Show the exact date and time as a tooltip. */
+  exactOnHover?: boolean;
+} & TimeAgoOptions) {
   const hydrated = useHydrated();
 
   if (value === null || value === undefined || value === '') {
@@ -19,7 +26,13 @@ export function TimeAgo({
 
   const iso = new Date(value).toISOString();
 
-  return <time dateTime={iso}>{hydrated ? timeAgo(value, Date.now(), options) : stableDate(value)}</time>;
+  const exact = exactOnHover ? (hydrated ? localDateTime(value) : stableDateTime(value)) : undefined;
+
+  return (
+    <time dateTime={iso} title={exact}>
+      {hydrated ? timeAgo(value, Date.now(), options) : stableDate(value)}
+    </time>
+  );
 }
 
 /** A date and time in the browser's language and time zone, after a UTC first render that matches the server. */

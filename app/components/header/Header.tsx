@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { Suspense, lazy, type ReactNode } from 'react';
 import { ClientOnly } from 'remix-utils/client-only';
+import { AccountMenuSlot } from './AccountMenu';
 import { transcriptModule as transcriptLoader } from '~/components/chat/load-transcript';
 import { StudioMark } from '~/components/team/StudioMark';
 import { useCloudEdition, useStudioUser } from '~/components/team/StudioRail';
@@ -82,14 +83,16 @@ export function Header() {
           )}
           {showCredits ? <OnClient>{() => <CreditChip />}</OnClient> : null}
           {actionsReady ? <OnClient>{() => <ActionButtons chatStarted />}</OnClient> : null}
+          <AccountMenuSlot className="ml-2" />
         </>
       ) : null}
 
-      {!started && showCredits ? (
-        <div className="ml-auto">
-          <OnClient>{() => <CreditChip />}</OnClient>
+      {started ? null : (
+        <div className="ml-auto flex items-center gap-2">
+          {showCredits ? <OnClient>{() => <CreditChip />}</OnClient> : null}
+          <AccountMenuSlot />
         </div>
-      ) : null}
+      )}
     </header>
   );
 }

@@ -1,7 +1,7 @@
 import { isHttps } from './auth';
 import { constantTimeEqual, randomToken } from './password';
 import { normalizeEmail } from './sql';
-import { isOAuthProvider, safeReturnPath, type OAuthProvider } from '~/lib/team/oauth';
+import { isOAuthProvider, parseIntent, safeReturnPath, type OAuthIntent, type OAuthProvider } from '~/lib/team/oauth';
 
 /*
  * The provider half of "Continue with Google / GitHub", written by hand with
@@ -176,6 +176,9 @@ export interface OAuthFlow {
   returnTo: string;
   invite: string | null;
 
+  /** Started from /signup ("signup") or the sign-in page ("signin"). Signed with the rest. */
+  intent: OAuthIntent;
+
   /** Milliseconds since the epoch. */
   expiresAt: number;
 }
@@ -185,7 +188,7 @@ const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 
 export function newFlow(
   provider: OAuthProvider,
-  options: { returnTo?: unknown; invite?: string | null; now?: number } = {},
+  options: { returnTo?: unknown; invite?: string | null; intent?: unknown; now?: number } = {},
 ): OAuthFlow {
   return {
     provider,
@@ -194,6 +197,7 @@ export function newFlow(
     nonce: randomToken(),
     returnTo: safeReturnPath(options.returnTo),
     invite: options.invite && TOKEN.test(options.invite) ? options.invite : null,
+    intent: parseIntent(options.intent),
     expiresAt: (options.now ?? Date.now()) + OAUTH_FLOW_MINUTES * 60_000,
   };
 }
@@ -221,6 +225,7 @@ export async function sealFlow(secret: string, flow: OAuthFlow): Promise<string>
         n: flow.nonce,
         r: flow.returnTo,
         i: flow.invite,
+        t: flow.intent,
         e: flow.expiresAt,
       }),
     ),
@@ -255,6 +260,7 @@ export async function openFlow(secret: string, value: string | undefined, now = 
       nonce: String(raw.n ?? ''),
       returnTo: safeReturnPath(raw.r),
       invite: typeof raw.i === 'string' && TOKEN.test(raw.i) ? raw.i : null,
+      intent: parseIntent(raw.t),
       expiresAt: Number(raw.e),
     };
 

@@ -51,30 +51,6 @@ interface DumpRecord {
   updated_at: string;
 }
 
-let ready: Promise<void> | undefined;
-
-function ensureTable(sql: Sql) {
-  ready ??= sql`
-    create table if not exists team_data_checkpoints (
-      project_id text not null references team_projects(id) on delete cascade,
-      message_id text not null,
-      users jsonb not null,
-      records jsonb not null,
-      user_count int not null,
-      record_count int not null,
-      created_at timestamptz not null default now(),
-      primary key (project_id, message_id)
-    )`.then(
-    () => undefined,
-    (error) => {
-      ready = undefined;
-      throw error;
-    },
-  );
-
-  return ready;
-}
-
 function messageId(value: unknown) {
   if (typeof value !== 'string' || !/^[\w-]{1,120}$/.test(value)) {
     throw new CheckpointError('Unknown checkpoint.');
@@ -109,8 +85,6 @@ async function resolve(sql: Sql, user: TeamUser, key: unknown, needed: 'view' | 
 }
 
 export async function listDataCheckpoints(sql: Sql, user: TeamUser, key: unknown): Promise<DataCheckpoint[]> {
-  await ensureTable(sql);
-
   const project = await resolve(sql, user, key, 'view');
 
   const rows = await sql<{ message_id: string; user_count: number; record_count: number; created_at: string }[]>`
@@ -127,8 +101,6 @@ export async function listDataCheckpoints(sql: Sql, user: TeamUser, key: unknown
 
 /** Copies the app's Dev users and records under this message. No app yet: nothing to keep. */
 export async function saveDataCheckpoint(sql: Sql, user: TeamUser, key: unknown, rawMessageId: unknown) {
-  await ensureTable(sql);
-
   const id = messageId(rawMessageId);
   const project = await resolve(sql, user, key, 'edit');
 
@@ -177,8 +149,6 @@ export async function restoreDataCheckpoint(
   rawMessageId: unknown,
   meta?: RequestMeta,
 ) {
-  await ensureTable(sql);
-
   const id = messageId(rawMessageId);
   const project = await resolve(sql, user, key, 'edit');
 
@@ -234,29 +204,6 @@ export async function restoreDataCheckpoint(
  * added goes and everything it changed is put back. People's own sessions
  * stay valid: only rows that differ are touched.
  */
-
-let qaReady: Promise<void> | undefined;
-
-function ensureQaTable(sql: Sql) {
-  qaReady ??= sql`
-    create table if not exists team_qa_snapshots (
-      project_id text primary key references team_projects(id) on delete cascade,
-      app_id uuid not null,
-      users jsonb not null,
-      records jsonb not null,
-      file_ids jsonb not null,
-      invite_ids jsonb not null,
-      created_at timestamptz not null default now()
-    )`.then(
-    () => undefined,
-    (error) => {
-      qaReady = undefined;
-      throw error;
-    },
-  );
-
-  return qaReady;
-}
 
 interface QaSnapshot {
   users: DumpUser[];
@@ -369,8 +316,6 @@ async function putQaSnapshotBack(tx: Sql, appId: string, snapshot: QaSnapshot) {
 
 /** Keeps a copy of the app's Dev data before a QA run. A copy left by a run that never finished is put back first. */
 export async function saveQaSnapshot(sql: Sql, user: TeamUser, key: unknown) {
-  await ensureQaTable(sql);
-
   const project = await resolve(sql, user, key, 'edit');
 
   if (!project.app_id) {
@@ -416,8 +361,6 @@ export async function saveQaSnapshot(sql: Sql, user: TeamUser, key: unknown) {
 
 /** Puts the copy taken before the QA run back and forgets it. */
 export async function restoreQaSnapshot(sql: Sql, user: TeamUser, key: unknown) {
-  await ensureQaTable(sql);
-
   const project = await resolve(sql, user, key, 'edit');
 
   return sql.begin(async (tx) => {

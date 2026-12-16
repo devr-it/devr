@@ -7,9 +7,12 @@ vi.mock('~/lib/.server/team/sql', () => ({
   getTeamEnv: (context: { cloudflare?: { env?: unknown } }) => context.cloudflare?.env ?? {},
   isTeamModeConfigured: (env: { DATABASE_URL?: string }) => Boolean(env.DATABASE_URL),
   withSql: async (_env: unknown, fn: (sql: unknown) => unknown) => fn({}),
+  withOrg: async (_env: unknown, _org: string, fn: (sql: unknown) => unknown) => fn({}),
 }));
 
 vi.mock('~/lib/.server/team/sharing', () => ({
+  // The app's organization is found first (system path), then the card is read there.
+  publicAppOrg: async () => (found.value ? 'org-a' : null),
   ogCardFor: async (...args: unknown[]) => {
     found.calls.push(args.slice(2));
     return found.value;

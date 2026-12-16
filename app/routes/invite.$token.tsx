@@ -9,6 +9,7 @@ import { configuredProviders } from '~/lib/.server/team/oauth';
 import { MIN_PASSWORD_LENGTH } from '~/lib/.server/team/password';
 import { requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured } from '~/lib/.server/team/sql';
+import { inOrg } from '~/lib/.server/team/tenant';
 
 export const meta: MetaFunction = () => [{ title: 'Join the team · Devr' }];
 
@@ -45,7 +46,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
     return { error: result.error, name: String(form.get('name') ?? '') };
   }
 
-  await sendWelcome(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request));
+  // Nobody was signed in for this request: the email is queued in the person's organization.
+  await inOrg(result.user.orgId, () =>
+    sendWelcome(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request)),
+  );
 
   return redirect('/', { headers: { 'Set-Cookie': sessionCookie(request, result.sessionToken) } });
 }

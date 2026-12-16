@@ -495,12 +495,11 @@ function AccountFooter({ teamUser }: { teamUser: TeamUser }) {
       <div className="flex items-center justify-between gap-1">
         <nav className="flex items-center gap-0.5" aria-label="Workspace">
           <FooterLink href="/settings" icon="i-ph:gear-six" label="Settings" />
-          {teamUser ? (
-            <FooterLink
-              href="/team"
-              icon="i-ph:users-three"
-              label={isAdminRole(teamUser.role) ? 'Team and access' : 'Team and password'}
-            />
+          {teamUser && isAdminRole(teamUser.role) ? (
+            <FooterLink href="/team" icon="i-ph:users-three" label="Team and access" />
+          ) : null}
+          {teamUser && !isAdminRole(teamUser.role) ? (
+            <FooterLink href="/settings/account#security" icon="i-ph:key" label="Password and devices" />
           ) : null}
           <FooterLink href="/hub" icon="i-ph:graph" label="Hub: skills, design systems and connectors" />
           <ThemeToggle />

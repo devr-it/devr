@@ -1,4 +1,5 @@
-import { isTeamModeConfigured, withSql, type Sql, type TeamEnv } from './sql';
+import { isTeamModeConfigured, withSystem, type Sql, type TeamEnv } from './sql';
+import { currentOrgId } from './tenant';
 import type { HelpError } from '~/lib/team/help';
 import { redactSecrets } from '~/utils/redact';
 
@@ -18,6 +19,9 @@ interface PendingError {
   at: Date;
   source: string;
   message: string;
+
+  /** The organization of the request it happened in; errors outside one are only logged. */
+  orgId: string | null;
 }
 
 const pending: PendingError[] = [];
@@ -36,7 +40,7 @@ export function noteServerError(source: string, message: string): void {
     return;
   }
 
-  pending.push({ at: new Date(), source: source.slice(0, 40), message: cleaned });
+  pending.push({ at: new Date(), source: source.slice(0, 40), message: cleaned, orgId: currentOrgId() });
 
   if (pending.length > KEEP_ERRORS) {
     pending.splice(0, pending.length - KEEP_ERRORS);
@@ -111,12 +115,24 @@ export async function writeServerErrors(sql: Sql, entries: readonly PendingError
     return;
   }
 
-  const rows = entries.map((entry) => ({ at: entry.at, source: entry.source, message: entry.message }));
+  // Each organization's admins see only errors from their own organization's requests.
+  const rows = entries
+    .filter((entry) => entry.orgId)
+    .map((entry) => ({ org_id: entry.orgId, at: entry.at, source: entry.source, message: entry.message }));
 
-  await sql`insert into devr_error_log ${sql(rows, 'at', 'source', 'message')}`;
+  if (rows.length === 0) {
+    return;
+  }
+
+  await sql`insert into devr_error_log ${sql(rows, 'org_id', 'at', 'source', 'message')}`;
   await sql`
     delete from devr_error_log
-    where id not in (select id from devr_error_log order by at desc, id desc limit ${KEEP_ERRORS})`;
+    where id in (
+      select id from (
+        select id, row_number() over (partition by org_id order by at desc, id desc) as n from devr_error_log
+      ) ranked
+      where n > ${KEEP_ERRORS}
+    )`;
 }
 
 let flushing = false;
@@ -136,7 +152,8 @@ export async function flushServerErrors(env: TeamEnv): Promise<void> {
   const batch = pending.splice(0, pending.length);
 
   try {
-    await withSql(env, (sql) => writeServerErrors(sql, batch));
+    // The batch can hold errors of several organizations' requests: each row names its own.
+    await withSystem(env, 'errors.log', (sql) => writeServerErrors(sql, batch));
   } catch (error) {
     // console.warn, not console.error: a failed write must not note itself again.
     console.warn('Recent errors could not be saved for Settings → Help', error instanceof Error ? error.message : '');

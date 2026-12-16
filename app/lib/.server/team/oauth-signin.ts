@@ -1,8 +1,10 @@
 import { createSession, type NewAccount, type TeamUser } from './auth';
 import { configuredProviders, type ProviderIdentity } from './oauth';
+import { createOrganization } from './organizations';
 import { hasUsablePassword, sha256Hex, unusablePasswordHash } from './password';
 import { audit, isThrottled, recentFailures, recordLoginAttempt, type RequestMeta } from './security';
-import { withSql, type Sql, type TeamEnv } from './sql';
+import { allowSignupAttempt, SIGNUP_LIMITED_MESSAGE } from './signup-limits';
+import { withSystem, type Sql, type TeamEnv } from './sql';
 import {
   canDisconnect,
   decideSignIn,
@@ -10,6 +12,7 @@ import {
   OAUTH_PROVIDER_LABELS,
   type KnownPerson,
   type LinkedIdentity,
+  type OAuthIntent,
   type PendingInvite,
   type RefusalReason,
   type SignInMethods,
@@ -21,6 +24,11 @@ import {
  * (app/lib/team/oauth.ts), and the sign-in, the invitation it accepts, or the
  * refusal. Callback attempts count toward the same sign-in throttle as
  * passwords (team_login_attempts).
+ *
+ * The person is not known until the provider answers, so the whole callback
+ * runs on the system path ('auth.oauth'); every row it writes names its
+ * organization: the person's own, the invitation's, or (Devr Cloud signup)
+ * the new one.
  */
 
 /** The key the flow cookie is signed with: the server's random signing key, kept in the database. */
@@ -46,8 +54,24 @@ export async function recordOAuthFailure(sql: Sql, ip: string, email = OAUTH_ATT
 }
 
 export type OAuthSignInResult =
-  | { ok: true; sessionToken: string; joined: NewAccount | null }
+  | {
+      ok: true;
+      sessionToken: string;
+      joined: NewAccount | null;
+      signedUp?: boolean;
+
+      /** The organization the person joined or created (its welcome email is queued there). */
+      orgId?: string;
+    }
   | { ok: false; reason: RefusalReason | 'throttled'; error: string };
+
+export interface OAuthSignInOptions {
+  /** Why the flow was started (from the signed flow cookie). */
+  intent?: OAuthIntent;
+
+  /** Anyone may sign up on this server (Devr Cloud). */
+  signupOpen?: boolean;
+}
 
 const fallbackName = (identity: ProviderIdentity) => identity.name || identity.email.split('@')[0].slice(0, 80);
 
@@ -56,11 +80,12 @@ export async function completeOAuthSignIn(
   identity: ProviderIdentity,
   inviteToken: string | null,
   meta: RequestMeta,
+  options: OAuthSignInOptions = {},
 ): Promise<OAuthSignInResult> {
   const inviteHash = inviteToken ? await sha256Hex(inviteToken) : null;
   const detail = { provider: identity.provider };
 
-  return withSql(env, async (sql) => {
+  return withSystem(env, 'auth.oauth', async (sql) => {
     if (await oauthThrottled(sql, meta.ip, identity.email)) {
       await audit(sql, { actorEmail: identity.email, action: 'login.throttled', ip: meta.ip, detail });
 
@@ -92,6 +117,8 @@ export async function completeOAuthSignIn(
       byEmail: byEmail ?? null,
       inviteForEmail: inviteForEmail ?? null,
       inviteFromLink: inviteHash ? (inviteFromLink ?? null) : undefined,
+      intent: options.intent,
+      signupOpen: options.signupOpen,
     });
 
     if (decision.kind === 'refuse') {
@@ -114,8 +141,9 @@ export async function completeOAuthSignIn(
 
       if (decision.link) {
         const inserted = await sql`
-          insert into team_identities (provider, subject, user_id, email)
-          values (${identity.provider}, ${identity.subject}, ${userId}, ${identity.email})
+          insert into team_identities (org_id, provider, subject, user_id, email)
+          select org_id, ${identity.provider}, ${identity.subject}, id, ${identity.email}
+          from team_users where id = ${userId}
           on conflict (provider, subject) do nothing
           returning 1`;
 
@@ -136,17 +164,58 @@ export async function completeOAuthSignIn(
       return { ok: true as const, sessionToken: await createSession(sql, userId, meta), joined: null };
     }
 
-    // Join from the invitation: the same steps as the invite page, with no password.
     const name = fallbackName(identity);
 
+    // Devr Cloud signup: a new organization, owned by this person (the provider verified the email).
+    if (decision.kind === 'signup') {
+      if (!(await allowSignupAttempt(sql, meta.ip, identity.email))) {
+        return { ok: false as const, reason: 'throttled' as const, error: SIGNUP_LIMITED_MESSAGE };
+      }
+
+      const created = await createOrganization(sql, {
+        email: identity.email,
+        name,
+        passwordHash: unusablePasswordHash(),
+      });
+
+      if (!created) {
+        return {
+          ok: false as const,
+          reason: 'no-account' as const,
+          error: 'That email already has an account. Sign in instead.',
+        };
+      }
+
+      const { user, org } = created;
+
+      await sql`
+        insert into team_identities (org_id, provider, subject, user_id, email)
+        values (${org.id}, ${identity.provider}, ${identity.subject}, ${user.id}, ${identity.email})
+        on conflict (provider, subject) do nothing`;
+      await sql`update team_users set last_login_at = now() where id = ${user.id}`;
+
+      const base = { orgId: org.id, actorId: user.id, actorEmail: user.email, ip: meta.ip, detail };
+      await audit(sql, { ...base, action: 'signup' });
+      await audit(sql, { ...base, action: 'identity.link' });
+
+      return {
+        ok: true as const,
+        sessionToken: await createSession(sql, user.id, meta),
+        joined: { id: user.id, email: user.email, name },
+        signedUp: true,
+        orgId: org.id,
+      };
+    }
+
+    // Join from the invitation: the same steps as the invite page, with no password.
     const joined = await sql.begin(async (tx) => {
       const [invite] = inviteHash
-        ? await tx<{ token_hash: string; email: string; role: PendingInvite['role'] }[]>`
-            select token_hash, email, role from team_invites
+        ? await tx<{ token_hash: string; email: string; role: PendingInvite['role']; org_id: string }[]>`
+            select token_hash, email, role, org_id from team_invites
             where token_hash = ${inviteHash} and used_at is null and expires_at > now()
             for update`
-        : await tx<{ token_hash: string; email: string; role: PendingInvite['role'] }[]>`
-            select token_hash, email, role from team_invites
+        : await tx<{ token_hash: string; email: string; role: PendingInvite['role']; org_id: string }[]>`
+            select token_hash, email, role, org_id from team_invites
             where email = ${identity.email} and used_at is null and expires_at > now()
             order by created_at desc limit 1
             for update`;
@@ -156,8 +225,8 @@ export async function completeOAuthSignIn(
       }
 
       const [user] = await tx<{ id: string }[]>`
-        insert into team_users (email, name, password_hash, role, last_login_at)
-        values (${invite.email}, ${name}, ${unusablePasswordHash()}, ${invite.role}, now())
+        insert into team_users (org_id, email, name, password_hash, role, last_login_at)
+        values (${invite.org_id}, ${invite.email}, ${name}, ${unusablePasswordHash()}, ${invite.role}, now())
         on conflict (email) do nothing
         returning id`;
 
@@ -167,10 +236,10 @@ export async function completeOAuthSignIn(
 
       await tx`update team_invites set used_at = now(), used_by = ${user.id} where token_hash = ${invite.token_hash}`;
       await tx`
-        insert into team_identities (provider, subject, user_id, email)
-        values (${identity.provider}, ${identity.subject}, ${user.id}, ${identity.email})`;
+        insert into team_identities (org_id, provider, subject, user_id, email)
+        values (${invite.org_id}, ${identity.provider}, ${identity.subject}, ${user.id}, ${identity.email})`;
 
-      return { id: user.id, email: invite.email };
+      return { id: user.id, email: invite.email, orgId: invite.org_id };
     });
 
     if (!joined) {
@@ -189,6 +258,7 @@ export async function completeOAuthSignIn(
       ok: true as const,
       sessionToken: await createSession(sql, joined.id, meta),
       joined: { id: joined.id, email: joined.email, name },
+      orgId: joined.orgId,
     };
   });
 }

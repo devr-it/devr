@@ -1,7 +1,7 @@
 /* .tsx so UnoCSS scans the icon class names below. */
 
 export const SETTINGS_SECTIONS = [
-  { id: 'account', label: 'Account', icon: 'i-ph:user-circle', summary: 'Your name, photo and sign-in' },
+  { id: 'account', label: 'Account', icon: 'i-ph:user-circle', summary: 'Your name, photo, password and devices' },
   { id: 'appearance', label: 'Appearance', icon: 'i-ph:circle-half', summary: 'Light or dark' },
   { id: 'models', label: 'Models', icon: 'i-ph:sparkle', summary: 'Which AI services Devr can use' },
   {

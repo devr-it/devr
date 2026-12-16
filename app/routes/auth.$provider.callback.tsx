@@ -17,7 +17,9 @@ import {
 } from '~/lib/.server/team/oauth';
 import { completeOAuthSignIn, flowSecret, oauthThrottled, recordOAuthFailure } from '~/lib/.server/team/oauth-signin';
 import { requestMeta } from '~/lib/.server/team/security';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { getTeamEnv, isTeamModeConfigured, withSystem } from '~/lib/.server/team/sql';
+import { inOrg } from '~/lib/.server/team/tenant';
+import { editionName } from '~/lib/edition';
 import { isOAuthProvider, OAUTH_PROVIDER_LABELS } from '~/lib/team/oauth';
 
 /*
@@ -62,7 +64,7 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
 
   const fail = async (error: string, flow: OAuthFlow | null, status = 400, counted = true) => {
     if (counted) {
-      await withSql(env, (sql) => recordOAuthFailure(sql, meta.ip)).catch(() => undefined);
+      await withSystem(env, 'auth.oauth', (sql) => recordOAuthFailure(sql, meta.ip)).catch(() => undefined);
 
       // Slow down guessing a little, as the password form does.
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -71,7 +73,8 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
     return data({ error, label, back: backLink(flow) }, { status, headers });
   };
 
-  const { throttled, secret } = await withSql(env, async (sql) => ({
+  // Nobody is known yet: throttling is across Devr (system path).
+  const { throttled, secret } = await withSystem(env, 'auth.oauth', async (sql) => ({
     throttled: await oauthThrottled(sql, meta.ip),
     secret: await flowSecret(sql),
   }));
@@ -112,7 +115,11 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
     return fail(`${label} could not be reached. Try again in a moment.`, flow, 502, false);
   }
 
-  const result = await completeOAuthSignIn(env, identity, flow.invite, meta);
+  // "signup" counts only where anyone may sign up (Devr Cloud); elsewhere it is a sign-in.
+  const result = await completeOAuthSignIn(env, identity, flow.invite, meta, {
+    intent: flow.intent,
+    signupOpen: editionName(env) === 'cloud',
+  });
 
   if (!result.ok) {
     if (result.reason !== 'throttled') {
@@ -126,7 +133,12 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
   }
 
   if (result.joined) {
-    await sendWelcome(mailContext(context), result.joined, emailBaseUrl(env as Record<string, unknown>, request));
+    const joined = result.joined;
+
+    // Queued in the organization the person joined or created.
+    await inOrg(result.orgId, () =>
+      sendWelcome(mailContext(context), joined, emailBaseUrl(env as Record<string, unknown>, request)),
+    );
   }
 
   headers.append('Set-Cookie', sessionCookie(request, result.sessionToken));

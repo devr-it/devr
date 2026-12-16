@@ -6,6 +6,7 @@ import { getUserFromRequest, login, sessionCookie } from '~/lib/.server/team/aut
 import { configuredProviders } from '~/lib/.server/team/oauth';
 import { requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured } from '~/lib/.server/team/sql';
+import { editionName } from '~/lib/edition';
 
 export const meta: MetaFunction = () => [{ title: 'Sign in · Devr' }];
 
@@ -22,7 +23,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     return redirect(safeNext(new URL(request.url).searchParams.get('next')));
   }
 
-  return { providers: configuredProviders(env) };
+  // Devr Cloud: anyone may sign up, so the page offers it.
+  return { providers: configuredProviders(env), openSignup: editionName(env) === 'cloud' };
 }
 
 export async function action({ request, context }: ActionFunctionArgs) {
@@ -44,14 +46,14 @@ export async function action({ request, context }: ActionFunctionArgs) {
 }
 
 export default function LoginRoute() {
-  const { providers } = useLoaderData<typeof loader>();
+  const { providers, openSignup } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const [searchParams] = useSearchParams();
   const busy = navigation.state !== 'idle';
 
   return (
-    <AuthCard title="Sign in to Devr" subtitle="Use the email your admin invited.">
+    <AuthCard title="Sign in to Devr" subtitle={openSignup ? 'Welcome back.' : 'Use the email your admin invited.'}>
       <ProviderButtons providers={providers} next={safeNext(searchParams.get('next'))} />
       <Form method="post" replace reloadDocument>
         <input type="hidden" name="next" value={searchParams.get('next') ?? '/'} />
@@ -70,9 +72,21 @@ export default function LoginRoute() {
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </Form>
-      <p className="mt-4 text-center text-[12px] text-devr-elements-textTertiary">
-        No account yet? Ask your team admin for an invite link.
-      </p>
+      {openSignup ? (
+        <p className="mt-4 text-center text-[13px] text-devr-elements-textSecondary">
+          No account?{' '}
+          <a
+            href={`/signup${searchParams.get('next') ? `?next=${encodeURIComponent(searchParams.get('next') ?? '/')}` : ''}`}
+            className="font-medium text-accent-500 hover:underline"
+          >
+            Sign up
+          </a>
+        </p>
+      ) : (
+        <p className="mt-4 text-center text-[12px] text-devr-elements-textTertiary">
+          No account yet? Ask your team admin for an invite link.
+        </p>
+      )}
     </AuthCard>
   );
 }

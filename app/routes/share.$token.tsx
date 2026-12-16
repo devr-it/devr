@@ -1,8 +1,8 @@
 import { data, useLoaderData } from 'react-router';
 import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { BrandGlyph } from '~/components/team/StudioMark';
-import { getSharePage } from '~/lib/.server/team/sharing';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { getSharePage, publicAppOrg } from '~/lib/.server/team/sharing';
+import { getTeamEnv, isTeamModeConfigured, withOrg } from '~/lib/.server/team/sql';
 import { publicOrigin } from '~/lib/.server/web/public-origin';
 import { BRAND } from '~/lib/brand';
 import { shareMeta } from '~/lib/team/share-meta';
@@ -21,7 +21,9 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
     throw data('Not found', { status: 404 });
   }
 
-  const app = await withSql(env, (sql) => getSharePage(sql, env, params.token));
+  // The share token names the app (and so its organization); the page is read in that organization.
+  const orgId = await publicAppOrg(env, { token: params.token ?? '' });
+  const app = orgId ? await withOrg(env, orgId, (sql) => getSharePage(sql, env, params.token)) : null;
 
   if (!app) {
     throw data('This link has expired or was turned off.', { status: 404 });

@@ -1,6 +1,6 @@
 import { randomToken, sha256Hex } from './password';
 import { audit, type RequestMeta } from './security';
-import { normalizeEmail, withSql } from './sql';
+import { normalizeEmail, withSystem } from './sql';
 import { sendEmail, type MailContext } from '~/lib/.server/email';
 import { passwordResetEmail } from '~/lib/.server/email/templates';
 
@@ -45,14 +45,16 @@ export async function requestPasswordReset(
     return { ok: false, status: 400, error: 'Enter a valid email address.' };
   }
 
-  const allowed = await withSql(mail.env, async (sql) => {
+  // Signed out, so no organization yet: the request limits are global (system path).
+  const allowed = await withSystem(mail.env, 'auth.reset', async (sql) => {
     const [counts] = await sql<{ email: number; ip: number }[]>`
       select
         count(*) filter (where email = ${email})::int as email,
         count(*) filter (where ip = ${meta.ip})::int as ip
       from team_reset_requests
       where requested_at > now() - make_interval(mins => ${RESET_REQUEST_LIMITS.windowMinutes})
-        and (email = ${email} or ip = ${meta.ip})`;
+        and (email = ${email} or ip = ${meta.ip})
+        and email not like 'signup:%'`;
 
     if ((counts?.email ?? 0) >= RESET_REQUEST_LIMITS.perEmail || (counts?.ip ?? 0) >= RESET_REQUEST_LIMITS.perIp) {
       return false;
@@ -93,9 +95,9 @@ export async function issueSelfServiceReset(
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
 
-  const user = await withSql(mail.env, async (sql) => {
-    const [row] = await sql<{ id: string; name: string }[]>`
-      select id, name from team_users where email = ${email} and disabled = false`;
+  const user = await withSystem(mail.env, 'auth.reset', async (sql) => {
+    const [row] = await sql<{ id: string; name: string; org_id: string }[]>`
+      select id, name, org_id from team_users where email = ${email} and disabled = false`;
 
     await audit(sql, {
       actorId: row?.id ?? null,
@@ -111,8 +113,8 @@ export async function issueSelfServiceReset(
 
     await sql`delete from team_password_resets where user_id = ${row.id} and used_at is null and self_service`;
     await sql`
-      insert into team_password_resets (token_hash, user_id, created_by, expires_at, self_service)
-      values (${tokenHash}, ${row.id}, null, now() + make_interval(mins => ${SELF_RESET_MINUTES}), true)`;
+      insert into team_password_resets (org_id, token_hash, user_id, created_by, expires_at, self_service)
+      values (${row.org_id}, ${tokenHash}, ${row.id}, null, now() + make_interval(mins => ${SELF_RESET_MINUTES}), true)`;
 
     return row;
   });
@@ -128,6 +130,7 @@ export async function issueSelfServiceReset(
     to: email,
     ...rendered,
     dedupeKey: `password-reset:${tokenHash}`,
+    orgId: user.org_id,
   });
 
   return 'sent';

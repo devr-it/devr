@@ -44,14 +44,24 @@ export function ProviderMark({ provider, className }: { provider: OAuthProvider;
 const buttonClass =
   'flex h-11 w-full items-center justify-center gap-2.5 rounded-[12px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 px-4 text-[15px] font-medium text-devr-elements-textPrimary shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors duration-200 hover:bg-devr-elements-background-depth-2 focus-visible:outline-none focus-visible:shadow-[var(--studio-focus-ring)]';
 
-/** The start address for a provider: back to `next` afterwards, or accepting `invite`. */
-export function oauthStartHref(provider: OAuthProvider, options: { next?: string | null; invite?: string | null }) {
+/**
+ * The start address for a provider: back to `next` afterwards, or accepting `invite`.
+ * From /signup (Devr Cloud) the intent is "signup": a new organization when the email has no account.
+ */
+export function oauthStartHref(
+  provider: OAuthProvider,
+  options: { next?: string | null; invite?: string | null; intent?: 'signin' | 'signup' },
+) {
   const params = new URLSearchParams();
 
   if (options.invite) {
     params.set('invite', options.invite);
   } else if (options.next && options.next !== '/') {
     params.set('next', options.next);
+  }
+
+  if (options.intent === 'signup' && !options.invite) {
+    params.set('intent', 'signup');
   }
 
   const query = params.toString();
@@ -63,10 +73,12 @@ export function ProviderButtons({
   providers,
   next,
   invite,
+  intent,
 }: {
   providers: readonly OAuthProvider[];
   next?: string | null;
   invite?: string | null;
+  intent?: 'signin' | 'signup';
 }) {
   if (providers.length === 0) {
     return null;
@@ -76,7 +88,7 @@ export function ProviderButtons({
     <>
       <div className="flex flex-col gap-2.5">
         {providers.map((provider) => (
-          <a key={provider} href={oauthStartHref(provider, { next, invite })} className={buttonClass}>
+          <a key={provider} href={oauthStartHref(provider, { next, invite, intent })} className={buttonClass}>
             <ProviderMark provider={provider} className="h-[18px] w-[18px] shrink-0" />
             Continue with {OAUTH_PROVIDER_LABELS[provider]}
           </a>

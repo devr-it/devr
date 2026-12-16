@@ -1,11 +1,12 @@
 import { ClientOnly } from 'remix-utils/client-only';
 import { BaseChat } from '~/components/chat/BaseChat';
 import { Chat } from '~/components/chat/Chat.client';
-import { BuilderPage, builderMeta } from '~/components/layout/BuilderPage';
+import { BuilderPage, builderHandle, builderMeta } from '~/components/layout/BuilderPage';
 import { FirstRunOnboarding } from '~/components/onboarding/FirstRunOnboarding';
 import { WelcomeTour } from '~/components/onboarding/WelcomeTour';
 
 export const meta = builderMeta;
+export const handle = builderHandle;
 
 /*
  * Home: the composer. The server renders the static chat shell and the live

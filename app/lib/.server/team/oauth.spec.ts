@@ -113,6 +113,14 @@ describe('the signed flow cookie', () => {
     expect(await openFlow(SECRET, await sealFlow(SECRET, original), 2_000)).toEqual(original);
   });
 
+  it('carries the signup intent signed with the rest, and defaults to signing in', async () => {
+    const signup = flow({ intent: 'signup' });
+    expect((await openFlow(SECRET, await sealFlow(SECRET, signup), 2_000))?.intent).toBe('signup');
+    expect(newFlow('google').intent).toBe('signin');
+    expect(newFlow('google', { intent: 'anything' }).intent).toBe('signin');
+    expect(newFlow('google', { intent: 'signup' }).intent).toBe('signup');
+  });
+
   it('rejects an edited payload, another key, or a missing signature', async () => {
     const sealed = await sealFlow(SECRET, flow());
     const [payload, mac] = sealed.split('.');

@@ -2,8 +2,8 @@ import { data, Form, redirect, useActionData, useLoaderData, useNavigation } fro
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { AppPreviewFrame, PublicPageFooter, PublicPageHeader } from '~/components/sharing/PublicPage';
 import { requestMeta } from '~/lib/.server/team/security';
-import { getRemixPage, remixApp, ShareError } from '~/lib/.server/team/sharing';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { getRemixPage, publicAppOrg, remixApp, ShareError } from '~/lib/.server/team/sharing';
+import { getTeamEnv, isTeamModeConfigured, withOrg } from '~/lib/.server/team/sql';
 import { publicOrigin } from '~/lib/.server/web/public-origin';
 import { BRAND } from '~/lib/brand';
 import { shareMeta } from '~/lib/team/share-meta';
@@ -22,7 +22,9 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
     throw data('Not found', { status: 404 });
   }
 
-  const app = await withSql(env, (sql) => getRemixPage(sql, env, params.slug));
+  // A remixable app of any organization: found by slug on the system path, then read in its own organization.
+  const orgId = await publicAppOrg(env, { slug: params.slug ?? '', remixableOnly: true });
+  const app = orgId ? await withOrg(env, orgId, (sql) => getRemixPage(sql, env, params.slug)) : null;
 
   if (!app) {
     throw data('This app is not available to remix.', { status: 404 });
@@ -41,7 +43,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   }
 
   try {
-    const created = await withSql(env, (sql) => remixApp(sql, user, slug, requestMeta(request)));
+    const created = await remixApp(env, user, slug, requestMeta(request));
     return redirect(`/chat/${encodeURIComponent(created.urlId)}`);
   } catch (error) {
     if (error instanceof ShareError) {

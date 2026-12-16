@@ -36,10 +36,11 @@ export const DOM_TESTS: string[] = [
   ...under('app/components/connectors', 'ConnectorTools.spec.tsx'),
   ...under('app/components/editor/codemirror', 'CodeMirrorEditor.spec.tsx'),
   ...under('app/components/github', 'PushToGitHub.spec.tsx'),
+  ...under('app/components/header', 'AccountMenu.spec.tsx'),
   ...under('app/components/onboarding', 'FirstRunOnboarding.spec.tsx'),
   ...under('app/components/sidebar', 'Menu.spec.tsx'),
-  ...under('app/components/team', 'CommandPalette.spec.tsx'),
-  ...under('app/components/ui', 'ColorSchemeDialog.spec.tsx', 'Dialog.spec.tsx', 'Tooltip.spec.tsx'),
+  ...under('app/components/team', 'CommandPalette.spec.tsx', 'InviteDialog.spec.tsx'),
+  ...under('app/components/ui', 'ColorSchemeDialog.spec.tsx', 'Dialog.spec.tsx', 'Tabs.spec.tsx', 'Tooltip.spec.tsx'),
   ...under(
     'app/components/workbench',
     'ChangedFilesPopover.spec.tsx',
@@ -68,7 +69,14 @@ export const DOM_TESTS: string[] = [
   ...under('app/lib/security', 'sanitize.spec.ts'),
   ...under('app/lib/stores', 'library-solo.spec.ts', 'providers.spec.ts'),
   ...under('app/lib/team', 'shortcuts.spec.ts'),
-  ...under('app/routes', 'hub.solo.spec.tsx', 'hub.spec.tsx', 'pricing.spec.tsx', 'setup.cloud.spec.tsx'),
+  ...under(
+    'app/routes',
+    'hub.solo.spec.tsx',
+    'hub.spec.tsx',
+    'pricing.spec.tsx',
+    'setup.cloud.spec.tsx',
+    'team.spec.tsx',
+  ),
   ...under('app/utils', 'folderImport.spec.ts'),
 ];
 

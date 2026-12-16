@@ -2,6 +2,7 @@ import type { TeamUser } from './auth';
 import { decryptSecret, encryptSecret } from './secrets';
 import { audit } from './security';
 import { withSql, type TeamEnv } from './sql';
+import { currentOrgId } from './tenant';
 import { checkPublicUrl, guardedFetch, UnsafeUrlError } from '~/lib/.server/net/public-url';
 import { MCPService, type MCPConfig } from '~/lib/services/mcpService';
 
@@ -194,7 +195,7 @@ export async function saveWorkspaceConnectors(
     await sql`
       insert into workspace_connectors (id, config_encrypted, updated_by, updated_at)
       values (1, ${sealed}, ${admin.id}, now())
-      on conflict (id) do update
+      on conflict (org_id, id) do update
         set config_encrypted = excluded.config_encrypted, updated_by = excluded.updated_by, updated_at = now()`;
     await audit(sql, {
       actorId: admin.id,
@@ -209,10 +210,11 @@ export async function saveWorkspaceConnectors(
     });
   });
 
-  appliedSignature = null;
+  appliedSignature.delete(currentOrgId() ?? '');
 }
 
-let appliedSignature: string | null = null;
+/** What each organization's connector service was last configured with. */
+const appliedSignature = new Map<string, string>();
 
 const publicFetch = guardedFetch();
 
@@ -221,9 +223,11 @@ export async function applyWorkspaceConnectors(env: TeamEnv): Promise<WorkspaceC
   const value = await loadWorkspaceConnectors(env);
   const signature = JSON.stringify(value.mcpConfig);
 
-  if (signature !== appliedSignature) {
+  const key = currentOrgId() ?? '';
+
+  if (signature !== appliedSignature.get(key)) {
     await MCPService.getInstance().updateConfig(value.mcpConfig, { fetch: publicFetch as typeof fetch });
-    appliedSignature = signature;
+    appliedSignature.set(key, signature);
   }
 
   return value;

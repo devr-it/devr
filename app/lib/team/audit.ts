@@ -15,6 +15,9 @@ export type AuditAction =
   | 'reset.redeem'
   | 'reset.request'
   | 'member.disable'
+  | 'team.rename'
+  | 'signup'
+  | 'email.verified'
   | 'member.enable'
   | 'member.role'
   | 'owner.transfer'
@@ -72,6 +75,9 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'reset.redeem': 'Reset password',
   'reset.request': 'Asked for a password reset link',
   'member.disable': 'Removed access',
+  'team.rename': 'Renamed the team',
+  signup: 'Signed up',
+  'email.verified': 'Confirmed their email',
   'member.enable': 'Restored access',
   'member.role': 'Changed role',
   'owner.transfer': 'Handed over ownership',

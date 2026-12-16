@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import {
   BACKOFF_MINUTES,
   backoffMinutes,
@@ -12,8 +12,9 @@ import { getPreferences, savePreferences, unsubscribeToken, verifyUnsubscribeTok
 import { createTransport, type Transport } from './transport';
 import { kickOutbox, notifyPerson, resetOutboxSweep, sendEmail, type MailContext } from './index';
 import { fakeSmtp } from '~/lib/.server/email/fake-smtp';
+import { afterEach, beforeAll, it, ownerSql } from '~/lib/.server/team/org.test-helper';
 import { hashPassword } from '~/lib/.server/team/password';
-import { withSql, type Sql } from '~/lib/.server/team/sql';
+import type { Sql } from '~/lib/.server/team/sql';
 import { action as unsubscribeAction, loader as unsubscribeLoader } from '~/routes/email.unsubscribe';
 
 /*
@@ -50,7 +51,7 @@ const env = {
   MAIL_FROM: 'Devr <noreply@example.com>',
 };
 
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 
 const mail = (overrides: Partial<MailContext> = {}): MailContext => ({ env, ...overrides });
 

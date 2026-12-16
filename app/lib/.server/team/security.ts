@@ -129,21 +129,30 @@ export interface AuditEntry {
   target?: string | null;
   ip?: string | null;
   detail?: Record<string, unknown> | null;
+
+  /** The organization the entry belongs to; by default the connection's, else the actor's (system path). */
+  orgId?: string | null;
 }
 
-/** Audit writes never break the action they describe. */
+/**
+ * Audit writes never break the action they describe. An entry with no
+ * organization (a failed sign-in for an unknown email) is not kept: every
+ * organization's log shows only its own people.
+ */
 export async function audit(sql: Sql, entry: AuditEntry): Promise<void> {
   try {
     await sql`
-      insert into team_audit (actor_id, actor_email, action, target, ip, detail)
-      values (
-        ${entry.actorId ?? null},
-        ${entry.actorEmail ?? null},
-        ${entry.action},
-        ${entry.target ?? null},
-        ${entry.ip ?? null},
-        ${entry.detail ? sql.json(entry.detail as never) : null}
-      )`;
+      insert into team_audit (org_id, actor_id, actor_email, action, target, ip, detail)
+      select org, ${entry.actorId ?? null}, ${entry.actorEmail ?? null}, ${entry.action}, ${entry.target ?? null},
+        ${entry.ip ?? null}, ${entry.detail ? sql.json(entry.detail as never) : null}
+      from (
+        select coalesce(
+          ${entry.orgId ?? null}::text,
+          nullif(current_setting('devr.org_id', true), ''),
+          (select org_id from team_users where id = ${entry.actorId ?? null}::uuid)
+        ) as org
+      ) scope
+      where org is not null`;
   } catch (error) {
     console.error('Audit write failed', entry.action, error);
   }

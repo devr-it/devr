@@ -54,8 +54,8 @@ export async function savePreferences(
   }
 
   await sql`
-    insert into email_preferences (user_id, billing_alerts, product_updates, updated_at)
-    values (${userId}, ${next.billing}, ${next.product}, now())
+    insert into email_preferences (org_id, user_id, billing_alerts, product_updates, updated_at)
+    select org_id, id, ${next.billing}, ${next.product}, now() from team_users where id = ${userId}
     on conflict (user_id) do update
       set billing_alerts = excluded.billing_alerts, product_updates = excluded.product_updates, updated_at = now()`;
 

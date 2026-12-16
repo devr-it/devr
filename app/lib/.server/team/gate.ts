@@ -1,7 +1,9 @@
 import { getUserFromRequest, readSessionToken, type TeamUser } from './auth';
 import { entryRedirect, hasSetupLaterCookie, isPublicPage, PUBLIC_PAGE_PREFIXES, PUBLIC_PAGES } from './entry';
 import { isTeamModeConfigured, type TeamEnv } from './sql';
+import { inOrg } from './tenant';
 import { getSetupStatus, type SetupStatus } from './workspace-keys';
+import { editionName } from '~/lib/edition';
 
 /*
  * Every request passes through here before React Router sees it. With team mode
@@ -107,17 +109,6 @@ export async function teamGate(request: Request, env: TeamEnv): Promise<GateResu
     return { user: null };
   }
 
-  let status: SetupStatus | null = null;
-
-  if (isPage) {
-    try {
-      status = await getSetupStatus(env);
-    } catch (error) {
-      // Never block the site on a status check; the pages themselves report a database problem.
-      console.error('Setup status check failed', error);
-    }
-  }
-
   let user: TeamUser | null = null;
 
   if (readSessionToken(request)) {
@@ -132,6 +123,18 @@ export async function teamGate(request: Request, env: TeamEnv): Promise<GateResu
     }
   }
 
+  let status: SetupStatus | null = null;
+
+  if (isPage) {
+    try {
+      // The signed-in person's organization (AI keys); whether anyone has set the server up at all.
+      status = await inOrg(user?.orgId, () => getSetupStatus(env));
+    } catch (error) {
+      // Never block the site on a status check; the pages themselves report a database problem.
+      console.error('Setup status check failed', error);
+    }
+  }
+
   const target = entryRedirect({
     pathname: url.pathname,
     search: url.search,
@@ -139,6 +142,7 @@ export async function teamGate(request: Request, env: TeamEnv): Promise<GateResu
     status,
     user,
     setupDeferred: hasSetupLaterCookie(request),
+    openSignup: editionName(env) === 'cloud',
   });
 
   if (target) {

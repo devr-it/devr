@@ -81,6 +81,7 @@ export function declaredConnections(config) {
 }
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
 const RESERVED_HEADERS =
   /^(authorization|cookie|host|connection-id|provider-config-key|base-url-override|content-length|transfer-encoding|connection|retries|decompress)$/i;
 
@@ -213,6 +214,7 @@ export function createConnectionService({ provider: getProvider, store, now = Da
     }
 
     const wanted = spec.integration ?? spec.provider;
+
     const found =
       integrations.list.find((item) => item.key === wanted) ??
       (spec.integration ? undefined : integrations.list.find((item) => item.provider === spec.provider));
@@ -233,7 +235,11 @@ export function createConnectionService({ provider: getProvider, store, now = Da
     const spec = app.specs.find((item) => item.provider === providerId);
 
     if (!spec) {
-      throw new HttpError(404, `This app does not list "${String(providerId).slice(0, 64)}" in its connections.`, 'unknown_connection');
+      throw new HttpError(
+        404,
+        `This app does not list "${String(providerId).slice(0, 64)}" in its connections.`,
+        'unknown_connection',
+      );
     }
 
     return spec;
@@ -424,11 +430,19 @@ export function sqlConnectionStore(sql) {
 /**
  * Nango's address and key: the app host's own environment wins, else the
  * Workspace keys an admin saved in Devr (same encryption as the Studio).
+ * Saved keys belong to an organization, so they are cached per organization
+ * (scopeKey: the organization the current request runs in).
  */
-export function nangoSettingsLoader(sql, { masterKey, previousKey = '', env = process.env, now = Date.now }) {
-  let cache = null;
+export function nangoSettingsLoader(
+  sql,
+  { masterKey, previousKey = '', env = process.env, now = Date.now, scopeKey = () => '' },
+) {
+  const caches = new Map(); // organization -> { value, expires }
 
   return async function load() {
+    const scope = String(scopeKey() ?? '');
+    const cache = caches.get(scope);
+
     if (cache && cache.expires > now()) {
       return cache.value;
     }
@@ -464,7 +478,11 @@ export function nangoSettingsLoader(sql, { masterKey, previousKey = '', env = pr
       }
     }
 
-    cache = { value, expires: now() + SETTINGS_TTL_MS };
+    if (caches.size > 1000) {
+      caches.clear();
+    }
+
+    caches.set(scope, { value, expires: now() + SETTINGS_TTL_MS });
 
     return value;
   };
@@ -484,6 +502,7 @@ function json(res, status, body) {
 
 async function readJson(req) {
   const chunks = [];
+
   let size = 0;
 
   for await (const chunk of req) {
@@ -510,7 +529,12 @@ async function readJson(req) {
 const PASS_HEADERS = ['content-type', 'content-disposition', 'etag', 'last-modified', 'retry-after'];
 
 async function sendToolResponse(res, upstream) {
-  const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Devr-Connection': 'tool', ...CORS };
+  const headers = {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Devr-Connection': 'tool',
+    ...CORS,
+  };
 
   for (const name of PASS_HEADERS) {
     const value = upstream.headers.get(name);
@@ -587,12 +611,26 @@ function fail(res, error) {
 /**
  * @param deps.currentUser (req, ctx) => { user, viaCookie } from the built-in backend
  * @param deps.loadConfig (ctx) => the app's studio.backend.json for that environment
+ * @param deps.inAppScope (appId, fn) => fn run inside the organization that owns the app (host.mjs)
+ * @param deps.scopeKey () => the organization the current request runs in (caches per organization)
  */
 export function createConnections(
   sql,
-  { masterKey = '', previousKey = '', currentUser, loadConfig, clientIp, env = process.env, transport = fetch, store },
+  {
+    masterKey = '',
+    previousKey = '',
+    currentUser,
+    loadConfig,
+    clientIp,
+    env = process.env,
+    transport = fetch,
+    store,
+    inAppScope = (_appId, fn) => fn(),
+    scopeKey = () => '',
+  },
 ) {
-  const settings = nangoSettingsLoader(sql, { masterKey, previousKey, env });
+  const settings = nangoSettingsLoader(sql, { masterKey, previousKey, env, scopeKey });
+
   const service = createConnectionService({
     store: store ?? sqlConnectionStore(sql),
     provider: async () => {
@@ -611,6 +649,7 @@ export function createConnections(
     if (!allow(`conn:${app.appId}:${app.env}`, PER_APP) || !allow(`conn:${app.appId}:${who}`, PER_PERSON)) {
       res.setHeader('Retry-After', '60');
       json(res, 429, { error: 'Too many requests. Try again in a minute.', code: 'rate_limited' });
+
       return true;
     }
 
@@ -635,6 +674,7 @@ export function createConnections(
 
       const app = { appId: ctx.appId, env: ctx.env, specs: declaredConnections(config) };
       const user = auth.user;
+
       const actor = user
         ? { userId: user.id, email: user.email, name: user.name, isAdmin: Boolean(config && isAdmin(config, user)) }
         : {};
@@ -660,6 +700,15 @@ export function createConnections(
         throw new HttpError(401, 'This app key is not valid. Publish the app again to refresh it.', 'bad_app_key');
       }
 
+      // The key names the app; everything after this runs inside the app's organization.
+      return await inAppScope(verified.appId, () => serveForApp(req, res, rest, verified));
+    } catch (error) {
+      return fail(res, error);
+    }
+  }
+
+  async function serveForApp(req, res, rest, verified) {
+    try {
       const rows = await sql`
         select manifest from studio_app_manifests where app_id = ${verified.appId}`.catch((error) => {
         if (error?.code === '42P01') {
@@ -672,10 +721,15 @@ export function createConnections(
       const userId = String(req.headers['x-devr-user'] || '');
 
       if (userId && (!USER_ID.test(userId) || userId === 'shared')) {
-        throw new HttpError(400, 'X-Devr-User must be the app’s id for the person (letters, digits, . _ @ -).', 'invalid');
+        throw new HttpError(
+          400,
+          'X-Devr-User must be the app’s id for the person (letters, digits, . _ @ -).',
+          'invalid',
+        );
       }
 
       const app = { appId: verified.appId, env: verified.env, specs: declaredConnections(rows[0]?.manifest) };
+
       const actor = {
         server: true,
         userId: userId || undefined,

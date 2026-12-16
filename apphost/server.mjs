@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import { appAddressConfig, addressMode } from './app-address.mjs';
 import { createHost } from './host.mjs';
 import { installConsoleRedaction } from './redact.mjs';
+import { createTenancy, tenantRoleUsable } from './tenancy.mjs';
 
 /*
  * Devr app host. Serves apps published from Studio, each on its own
@@ -40,12 +41,33 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-const sql = postgres(process.env.DATABASE_URL, { max: 10, idle_timeout: 30, onnotice: () => undefined });
+/*
+ * Connections carry their organization (tenancy.mjs): one small pool per
+ * organization with recent traffic, one for the system lookups (which
+ * organization owns an app) and one with no organization (sees nothing).
+ */
+const connect = (connection) =>
+  postgres(process.env.DATABASE_URL, { max: 4, idle_timeout: 30, onnotice: () => undefined, connection });
+
+const probe = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => undefined });
+const role = await tenantRoleUsable(probe);
+await probe.end({ timeout: 2 }).catch(() => undefined);
+
+if (!role) {
+  console.warn(
+    'The devr_tenant role is not set up yet (the Studio creates it when it starts): connecting as the login role.',
+  );
+}
+
+const tenancy = createTenancy(connect, { role, maxOrgPools: 16 });
+const sql = tenancy.sql;
 
 // Connectors need Devr's secret key to read project secrets; without it they answer 503.
 const masterKey = (process.env.TEAM_SECRET_KEY || '').length >= 32 ? process.env.TEAM_SECRET_KEY : '';
+
 const previousKey =
   (process.env.TEAM_SECRET_KEY_PREVIOUS || '').length >= 32 ? process.env.TEAM_SECRET_KEY_PREVIOUS : '';
+
 const fileQuotaBytes = (Number(process.env.APP_FILES_QUOTA_MB) || 500) * 1024 * 1024;
 
 // APP_HOST_DOMAIN (each app its own address) and APP_HOST_URL (the bare app host), as on the Studio.
@@ -57,7 +79,7 @@ if (process.env.APP_HOST_DOMAIN && !addresses.domain) {
 }
 
 const server = http.createServer(
-  createHost(sql, { masterKey, previousKey, fileQuotaBytes, studioOrigin: STUDIO_ORIGIN, addresses }),
+  createHost(sql, { masterKey, previousKey, fileQuotaBytes, studioOrigin: STUDIO_ORIGIN, addresses, tenancy }),
 );
 
 server.listen(PORT, () =>
@@ -71,6 +93,6 @@ server.listen(PORT, () =>
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
     server.close();
-    sql.end({ timeout: 5 }).finally(() => process.exit(0));
+    tenancy.end({ timeout: 5 }).finally(() => process.exit(0));
   });
 }

@@ -140,15 +140,30 @@ const BROWSER_USE_OUT_OF_FUNDS = {
 type InvocationOptions = { browserUseCloudEnabled?: boolean; disabledTools?: string[] };
 
 export class MCPService {
-  static #shared?: MCPService;
+  static #instances = new Map<string, MCPService>();
+  static #scopeKey: () => string = () => '';
 
-  /** The process-wide instance. */
+  /**
+   * Team mode: one instance per organization (docs/organizations.md), so one
+   * organization's connectors, their credentials and tools never serve another.
+   * The server entry registers the key (the organization of the current request).
+   */
+  static useScopeKey(scopeKey: () => string) {
+    this.#scopeKey = scopeKey;
+  }
+
+  /** The instance of the current organization (the one process-wide instance outside team mode). */
   static getInstance() {
-    if (!this.#shared) {
-      this.#shared = new MCPService();
+    const key = this.#scopeKey();
+
+    let instance = this.#instances.get(key);
+
+    if (!instance) {
+      instance = new MCPService();
+      this.#instances.set(key, instance);
     }
 
-    return this.#shared;
+    return instance;
   }
 
   #settings: MCPConfig = { mcpServers: {} };

@@ -5,7 +5,7 @@
  */
 import * as nano from '@nanostores/react';
 import resetCssUrl from '@unocss/reset/tailwind-compat.css?url';
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import {
   isRouteErrorResponse,
   Links,
@@ -14,6 +14,7 @@ import {
   Scripts,
   ScrollRestoration,
   useLocation,
+  useMatches,
   useRouteError,
   useRouteLoaderData,
   type LinksFunction,
@@ -29,6 +30,8 @@ import * as themes from './lib/stores/theme';
 import * as hydration from './lib/webcontainer/hydration';
 import appCssUrl from './styles/index.scss?url';
 import * as indent from './utils/stripIndent';
+import { FloatingAccountMenu } from '~/components/header/AccountMenu';
+import { hasTopBar } from '~/components/layout/BuilderPage';
 import { StudioRail } from '~/components/team/StudioRail';
 import { ConfirmHost } from '~/components/ui/ConfirmHost';
 import { editionName } from '~/lib/edition';
@@ -139,6 +142,9 @@ export function loader({ context }: LoaderFunctionArgs) {
       email: member.email,
       role: member.role,
       photoUrl: photoUrlFor(member.photoVersion),
+
+      // Devr Cloud: signed up with an email that is not confirmed yet (a banner offers a new link).
+      emailUnverified: Boolean(member.emailUnverified),
     },
   };
 }
@@ -219,12 +225,20 @@ function useDeferredFont() {
  */
 const VIEWPORT = 'width=device-width, initial-scale=1';
 
+// Devr Cloud only (app/cloud/signup-ui.tsx); the Community tree has no banner.
+const NoBanner: ComponentType<{ email: string }> = () => null;
+
+const VerifyBanner = lazy(() =>
+  import('@devr/cloud/signup-ui').then((module) => ({ default: module.VerifyEmailBanner ?? NoBanner })),
+);
+
 export function Layout({ children }: { children: ReactNode }) {
   const activeTheme = nano.useStore(themes.themeStore);
   const path = useLocation().pathname;
   const rootData = useRouteLoaderData<typeof loader>('root');
   const showRail = !!rootData?.studioUser && !isStandalonePath(path);
   const railMarker = showRail ? '' : undefined;
+  const matches = useMatches();
 
   useDeferredFont();
 
@@ -255,7 +269,13 @@ export function Layout({ children }: { children: ReactNode }) {
       </head>
       <body className="h-full w-full">
         {showRail && <StudioRail />}
+        {showRail && !hasTopBar(matches) && <FloatingAccountMenu />}
         {children}
+        {rootData?.studioUser?.emailUnverified && !isStandalonePath(path) ? (
+          <Suspense fallback={null}>
+            <VerifyBanner email={rootData.studioUser.email} />
+          </Suspense>
+        ) : null}
         <ConfirmHost />
         <Toasts />
         <ScrollRestoration />

@@ -1,9 +1,11 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { getUserForToken, login, type TeamUser } from './auth';
 import { RESET_REQUEST_LIMITS } from './forgot-password';
 import { hashPassword, sha256Hex } from './password';
-import { withSql, type Sql } from './sql';
+import { type Sql } from './sql';
 import { fakeSmtp, type FakeMessage } from '~/lib/.server/email/fake-smtp';
+import { beforeAll, beforeEach, it, ownerSql } from '~/lib/.server/team/org.test-helper';
+import { action as securityAction } from '~/routes/api.account.security';
 import { action as forgotAction } from '~/routes/forgot';
 import { action as inviteAction } from '~/routes/invite.$token';
 import { action as resetAction, loader as resetLoader } from '~/routes/reset.$token';
@@ -43,7 +45,7 @@ const env = {
   PUBLIC_HOST: 'studio.example.com',
 };
 
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 
 let work: Promise<unknown>[] = [];
 let ipCounter = 0;
@@ -254,7 +256,9 @@ describe.skipIf(!url)('account email (Postgres)', () => {
         (sql) => sql<{ detail: unknown }[]>`
           select detail from team_audit where action = 'reset.request' and actor_email = ${address('nobody')}`,
       );
-      expect(audit).toEqual([{ detail: { reason: 'unknown-email' } }]);
+
+      // An address with no account belongs to no organization, so no organization's log keeps it.
+      expect(audit).toEqual([]);
     });
 
     it('expires links after 30 minutes', async () => {
@@ -339,15 +343,22 @@ describe.skipIf(!url)('account email (Postgres)', () => {
   it('sends a notice when you change your own password', async () => {
     const someone = await createUser('changer');
 
-    const result = await teamAction({
-      request: post('/team', {
-        intent: 'change-password',
-        currentPassword: PASSWORD,
-        newPassword: 'changed-password-9',
+    // Changing your own password lives in Settings → Account (POST /api/account/security).
+    const response = (await securityAction({
+      request: new Request(`${ORIGIN}/api/account/security`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN },
+        body: JSON.stringify({
+          intent: 'change-password',
+          currentPassword: PASSWORD,
+          newPassword: 'changed-password-9',
+        }),
       }),
       context: context(someone),
       params: {},
-    } as never);
+    } as never)) as Response;
+
+    const result = await response.json();
     await settle();
 
     expect(result).toMatchObject({ notice: expect.stringMatching(/Password changed/) });

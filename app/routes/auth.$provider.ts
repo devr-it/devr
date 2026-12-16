@@ -11,7 +11,8 @@ import {
   sealFlow,
 } from '~/lib/.server/team/oauth';
 import { flowSecret } from '~/lib/.server/team/oauth-signin';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { getTeamEnv, isTeamModeConfigured, withSystem } from '~/lib/.server/team/sql';
+import { editionName } from '~/lib/edition';
 import { isOAuthProvider } from '~/lib/team/oauth';
 
 /*
@@ -43,8 +44,10 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
     return redirect(`/invite/${encodeURIComponent(invite)}`, { headers: noStore });
   }
 
-  const flow = newFlow(provider, { returnTo: url.searchParams.get('next'), invite });
-  const secret = await withSql(env, flowSecret);
+  // From /signup (Devr Cloud only): a new organization when the email has no account yet.
+  const intent = editionName(env) === 'cloud' && !invite ? url.searchParams.get('intent') : null;
+  const flow = newFlow(provider, { returnTo: url.searchParams.get('next'), invite, intent });
+  const secret = await withSystem(env, 'auth.oauth', flowSecret);
 
   const target = authorizeUrl(
     env,

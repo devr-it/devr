@@ -4,15 +4,24 @@
  * sign in). The provider calls and the database work are in
  * app/lib/.server/team/oauth.ts and oauth-signin.ts.
  *
- * Who may sign in with a provider (devr.it has one organization, so this must
- * never open sign-up to anyone):
+ * Who may sign in with a provider:
  *  - someone already linked to that provider account (provider + subject),
  *  - an existing person whose email matches the provider's verified email
  *    (the provider account is then linked to them),
  *  - someone with a pending invitation for that email (the account is created
  *    and the invitation accepted, with the invitation's role).
+ *  - Devr Cloud only, from /signup (intent "signup"): anyone else gets a new
+ *    organization of their own (a pending invitation counts only through its link). An email that already has an account is
+ *    signed in to it instead; a second account is never created.
  * Everyone else is refused and nothing is created. Disabled people are refused.
  */
+
+/** Why the person pressed the button: sign in to an account, or sign up for a new one (Devr Cloud). */
+export type OAuthIntent = 'signin' | 'signup';
+
+export function parseIntent(value: unknown): OAuthIntent {
+  return value === 'signup' ? 'signup' : 'signin';
+}
 
 export const OAUTH_PROVIDERS = ['google', 'github'] as const;
 
@@ -90,11 +99,18 @@ export interface SignInFacts {
    * when the link is no longer valid. Undefined when not started from one.
    */
   inviteFromLink?: PendingInvite | null;
+
+  /** "signup" when started from /signup; only counts where signup is open (signupOpen). */
+  intent?: OAuthIntent;
+
+  /** This server lets anyone sign up (Devr Cloud). */
+  signupOpen?: boolean;
 }
 
 export type SignInDecision =
   | { kind: 'signin'; userId: string; link: boolean }
   | { kind: 'join'; invite: PendingInvite }
+  | { kind: 'signup' }
   | { kind: 'refuse'; reason: RefusalReason; message: string };
 
 export type RefusalReason = 'no-account' | 'disabled' | 'invite-invalid' | 'invite-mismatch';
@@ -147,6 +163,15 @@ export function decideSignIn(facts: SignInFacts): SignInDecision {
 
   if (facts.byEmail) {
     return signIn(facts.byEmail, true);
+  }
+
+  /*
+   * Signing up (Devr Cloud) makes the person's own organization: an invitation
+   * someone sent to this email is only accepted through its link, so nobody can
+   * pull a new person into their organization just by inviting their address.
+   */
+  if (facts.intent === 'signup' && facts.signupOpen && facts.inviteFromLink === undefined) {
+    return { kind: 'signup' };
   }
 
   const invite = facts.inviteFromLink ?? facts.inviteForEmail;

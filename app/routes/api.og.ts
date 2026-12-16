@@ -1,6 +1,6 @@
 import type { LoaderFunctionArgs } from 'react-router';
-import { ogCardFor } from '~/lib/.server/team/sharing';
-import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
+import { ogCardFor, publicAppOrg } from '~/lib/.server/team/sharing';
+import { getTeamEnv, isTeamModeConfigured, withOrg } from '~/lib/.server/team/sql';
 import { BRAND } from '~/lib/brand';
 import { ogCardSvg } from '~/lib/team/viral';
 
@@ -30,7 +30,14 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
   }
 
   try {
-    const app = await withSql(env, (sql) => ogCardFor(sql, env, params.kind, key));
+    const orgId =
+      params.kind === 'share'
+        ? await publicAppOrg(env, { token: key })
+        : params.kind === 'app'
+          ? await publicAppOrg(env, { slug: key, remixableOnly: true })
+          : null;
+
+    const app = orgId ? await withOrg(env, orgId, (sql) => ogCardFor(sql, env, params.kind, key)) : null;
 
     return new Response(app ? ogCardSvg({ name: app.name, summary: app.summary }) : fallback, { headers: HEADERS });
   } catch (error) {

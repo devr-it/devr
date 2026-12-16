@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import type { TeamUser } from './auth';
 import {
   getRemixPage,
@@ -10,7 +10,8 @@ import {
   setShareLink,
   updateListing,
 } from './sharing';
-import { type Sql, withSql } from './sql';
+import { type Sql } from './sql';
+import { afterAll, beforeAll, it, ownerSql } from '~/lib/.server/team/org.test-helper';
 import { getMessageText } from '~/lib/persistence/messageMigration';
 
 /*
@@ -22,7 +23,7 @@ import { getMessageText } from '~/lib/persistence/messageMigration';
 
 const url = process.env.TEST_DATABASE_URL;
 const env = { DATABASE_URL: url, APP_HOST_URL: 'https://apps.test' };
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 
 const ANTHROPIC = `sk-ant-api03-${'z'.repeat(40)}`;
 
@@ -32,7 +33,7 @@ async function addUser(sql: Sql, key: keyof typeof users, role: 'admin' | 'membe
   const [row] = await sql<{ id: string }[]>`
     insert into team_users (email, name, password_hash, role)
     values (${`${key}@example.com`}, ${key[0].toUpperCase() + key.slice(1)}, 'x', ${role}) returning id`;
-  users[key] = { id: row.id, email: `${key}@example.com`, name: key, role };
+  users[key] = { id: row.id, email: `${key}@example.com`, name: key, role, orgId: 'default' };
 }
 
 async function addApp(
@@ -112,7 +113,7 @@ describe.skipIf(!url)('remix and share (Postgres)', () => {
 
   it('remixes the code only, credits the original and leaves data and secrets behind', async () => {
     // Not remixable, but the teammate can open the project: allowed.
-    const copy = await run((sql) => remixApp(sql, users.teammate, 'rooms'));
+    const copy = await remixApp(env, users.teammate, 'rooms');
     expect(copy).toMatchObject({ name: 'rooms app (remix)', files: 2, skipped: { secret: 1, data: 1, binary: 0 } });
 
     const [project] = await run(
@@ -149,7 +150,7 @@ describe.skipIf(!url)('remix and share (Postgres)', () => {
 
   it('refuses to remix a private app that is not remixable', async () => {
     await run((sql) => updateListing(sql, env, users.owner, 'p-private', { remixable: false }));
-    await expect(run((sql) => remixApp(sql, users.teammate, 'payroll'))).rejects.toThrow(/not made it remixable/);
+    await expect(remixApp(env, users.teammate, 'payroll')).rejects.toThrow(/not made it remixable/);
     expect(await run((sql) => getRemixPage(sql, env, 'payroll'))).toBeNull();
   });
 

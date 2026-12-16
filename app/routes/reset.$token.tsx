@@ -7,6 +7,7 @@ import { getPasswordReset, redeemPasswordReset, sessionCookie } from '~/lib/.ser
 import { MIN_PASSWORD_LENGTH } from '~/lib/.server/team/password';
 import { requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured } from '~/lib/.server/team/sql';
+import { inOrg } from '~/lib/.server/team/tenant';
 
 export const meta: MetaFunction = () => [{ title: 'Set a new password · Devr' }];
 
@@ -31,8 +32,13 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
     return { error: result.error };
   }
 
-  // "Your password was changed", to the account's address (never blocks the sign-in).
-  await sendPasswordChanged(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request));
+  /*
+   * "Your password was changed", to the account's address (never blocks the sign-in).
+   * Nobody was signed in for this request: the email is queued in the person's organization.
+   */
+  await inOrg(result.user.orgId, () =>
+    sendPasswordChanged(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request)),
+  );
 
   return redirect('/', { headers: { 'Set-Cookie': sessionCookie(request, result.sessionToken) } });
 }

@@ -6,6 +6,8 @@
  * of read from it. Freezing them for the length of one turn keeps the prefix
  * byte-identical; the model still sees fresh file contents in tool results.
  */
+import { currentOrgId } from '~/lib/.server/team/tenant';
+
 const MAX_TURNS = 400;
 const frozen = new Map<string, { context: string; volatile?: string }>();
 
@@ -16,6 +18,9 @@ export function freezeTurnContext(
   if (!turnKey) {
     return current;
   }
+
+  // Never shared between organizations, whatever the ids look like.
+  turnKey = `${currentOrgId() ?? ''}|${turnKey}`;
 
   const existing = frozen.get(turnKey);
 

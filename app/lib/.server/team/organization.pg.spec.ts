@@ -1,9 +1,10 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import { budgetState, recordUsage, saveBudgets, savePersonLimits } from './ai-usage';
 import { transferOwnership, updateMember, type TeamUser } from './auth';
 import { hashPassword } from './password';
-import { type Sql, withSql } from './sql';
+import { type Sql } from './sql';
 import { usageAnalytics } from './usage-analytics';
+import { beforeAll, it, ownerSql } from '~/lib/.server/team/org.test-helper';
 import { checkBudgets } from '~/lib/team/ai-usage';
 import { parseAnalyticsQuery } from '~/lib/team/usage-analytics';
 
@@ -14,7 +15,7 @@ import { parseAnalyticsQuery } from '~/lib/team/usage-analytics';
 
 const url = process.env.TEST_DATABASE_URL;
 const env = { DATABASE_URL: url, TEAM_SECRET_KEY: 'a'.repeat(64) };
-const run = <T>(fn: (sql: Sql) => Promise<T>) => withSql(env, fn);
+const run = <T>(fn: (sql: Sql) => Promise<T>) => ownerSql(env, fn);
 const meta = { ip: '127.0.0.1', userAgent: 'test' };
 const PASSWORD = 'owner-password-123';
 

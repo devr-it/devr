@@ -31,7 +31,7 @@ vi.mock('./sql', async (importOriginal) => {
     }
 
     if (text.includes('insert into team_users')) {
-      const [email, , , role] = values as string[];
+      const [, email, , , role] = values as string[];
 
       if (db.users.some((user) => user.email === email)) {
         return [];
@@ -78,9 +78,12 @@ vi.mock('./sql', async (importOriginal) => {
     return sql;
   };
 
+  const withSql = async (_env: unknown, fn: (sql: unknown) => Promise<unknown>) => fn(makeSql());
+
   return {
     ...original,
-    withSql: async (_env: unknown, fn: (sql: unknown) => Promise<unknown>) => fn(makeSql()),
+    withSql,
+    withSystem: (env: unknown, _reason: string, fn: (sql: unknown) => Promise<unknown>) => withSql(env, fn),
   };
 });
 

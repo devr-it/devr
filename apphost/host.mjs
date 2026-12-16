@@ -3,6 +3,7 @@ import { clientIp, createBackend } from './backend.mjs';
 import { createConnections } from './connections.mjs';
 import { createConnectors } from './connectors.mjs';
 import { appFromReferer, cacheControlFor, injectIntoHtml, isSpaRoute, pageSecurityHeaders } from './lib.mjs';
+import { orgOfApp, singleTenancy } from './tenancy.mjs';
 
 /*
  * Request handling for the app host, apart from server.mjs so tests can drive
@@ -24,13 +25,23 @@ import { appFromReferer, cacheControlFor, injectIntoHtml, isSpaRoute, pageSecuri
  *   boundary: only for trusted apps. See TEAM_MODE.md, "Give each app its own address".
  */
 
+/*
+ * Organizations (tenancy.mjs): every app belongs to one organization, and the
+ * database shows a connection only its organization's rows. Each request first
+ * finds the app's organization on the system path (by slug, or by app id for an
+ * app's own server) and then does all of its work inside that organization.
+ * Nothing runs outside an app's scope except that lookup, so a request can
+ * never read another organization's apps, records, files, users or sessions.
+ */
+
 /**
- * @param sql postgres client
+ * @param sql postgres client (used as it is when options.tenancy is not given: one organization, tests)
  * @param options.masterKey TEAM_SECRET_KEY (connectors, file links)
  * @param options.previousKey TEAM_SECRET_KEY_PREVIOUS, read while secrets are being rotated
  * @param options.fileQuotaBytes file storage per app
  * @param options.studioOrigin Devr's origin, the only other site allowed to frame an app
  * @param options.addresses appAddressConfig(...) from app-address.mjs: { base, domain }; shared origin when no domain
+ * @param options.tenancy createTenancy(...) from tenancy.mjs: per-organization connections
  */
 export function createHost(
   sql,
@@ -42,11 +53,81 @@ export function createHost(
     addresses = { base: '', domain: '' },
     env = process.env,
     transport,
+    tenancy = singleTenancy(sql),
   } = {},
 ) {
   const STUDIO_ORIGIN = studioOrigin;
   const MODE = addressMode(addresses);
+
+  // From here on `sql` is the current organization's connection (none outside an app's scope).
+  const db = tenancy.sql;
+
+  const orgCache = new Map(); // slug or "id:<appId>" -> { value, expires }
+
+  async function cachedOrg(key, lookup) {
+    const hit = orgCache.get(key);
+
+    if (hit && hit.expires > Date.now()) {
+      return hit.value;
+    }
+
+    const value = await orgOfApp(tenancy.system, lookup);
+
+    // Unknown apps are not cached, so a fresh publish shows up immediately.
+    if (value) {
+      if (orgCache.size > 5000) {
+        orgCache.clear();
+      }
+
+      orgCache.set(key, { value, expires: Date.now() + 3000 });
+    }
+
+    return value;
+  }
+
+  /** fn inside the organization that owns the app at this slug (none when there is no such app). */
+  async function inApp(slug, fn) {
+    return tenancy.run(await cachedOrg(slug, { slug }), fn);
+  }
+
+  /** The same for an app known by id (an app's own server, with its app key). */
+  async function inAppById(appId, fn) {
+    return tenancy.run(await cachedOrg(`id:${appId}`, { appId }), fn);
+  }
+
+  return createHandler(db, {
+    STUDIO_ORIGIN,
+    MODE,
+    addresses,
+    masterKey,
+    previousKey,
+    fileQuotaBytes,
+    env,
+    transport,
+    inApp,
+    inAppById,
+    scopeKey: tenancy.currentOrgId,
+  });
+}
+
+function createHandler(
+  sql,
+  {
+    STUDIO_ORIGIN,
+    MODE,
+    addresses,
+    masterKey,
+    previousKey,
+    fileQuotaBytes,
+    env,
+    transport,
+    inApp,
+    inAppById,
+    scopeKey,
+  },
+) {
   const handleApi = createBackend(sql, { masterKey, fileQuotaBytes });
+
   const handleConnect = createConnectors(sql, {
     masterKey,
     previousKey,
@@ -60,6 +141,8 @@ export function createHost(
     loadConfig: handleApi.loadConfig,
     clientIp,
     env,
+    inAppScope: inAppById,
+    scopeKey,
     ...(transport ? { transport } : {}),
   });
 
@@ -241,7 +324,11 @@ export function createHost(
   <body><div class="c"><div style="margin-bottom:14px">${MARK}</div><h1>${title}</h1><p>${message}</p></div></body></html>`;
   }
 
-  async function serveApp(req, res, { env, slug, filePath, mount = mountPath(env, slug) }) {
+  function serveApp(req, res, target) {
+    return inApp(target.slug, () => serveAppInScope(req, res, target));
+  }
+
+  async function serveAppInScope(req, res, { env, slug, filePath, mount = mountPath(env, slug) }) {
     const release = await currentRelease(env, slug);
 
     if (!release) {
@@ -278,6 +365,7 @@ export function createHost(
 
     if (file.type.startsWith('text/html')) {
       const badge = await badgeFor(slug);
+
       const html = injectIntoHtml(file.body.toString('utf-8'), {
         env,
         slug,
@@ -314,6 +402,11 @@ export function createHost(
       return false;
     }
 
+    return inApp(target.slug, () => handleAppApiInScope(req, res, target, url, kind));
+  }
+
+  async function handleAppApiInScope(req, res, target, url, kind) {
+    const { filePath } = target;
     const app = await appForApi(target.env, target.slug);
 
     if (!app) {
@@ -467,7 +560,7 @@ export function createHost(
       return send(res, 301, undefined, { Location: `${mountPath(target.env, target.slug)}${url.search}` });
     }
 
-    if (target && (await currentRelease(target.env, target.slug))) {
+    if (target && (await inApp(target.slug, () => currentRelease(target.env, target.slug)))) {
       return await serveApp(req, res, target);
     }
 

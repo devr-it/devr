@@ -1,7 +1,8 @@
 import type { TeamUser } from './auth';
 import { decryptSecret, encryptSecret, hasSecretKey } from './secrets';
 import { audit, type RequestMeta } from './security';
-import { isTeamModeConfigured, withSql, type Sql, type TeamEnv } from './sql';
+import { isTeamModeConfigured, withSql, withSystem, type Sql, type TeamEnv } from './sql';
+import { currentOrgId } from './tenant';
 import { editionName } from '~/lib/edition';
 import { PROVIDER_LIST } from '~/lib/models/catalog';
 import { isAdminRole } from '~/lib/team/roles';
@@ -124,13 +125,19 @@ export function environmentHasAiKey(env: Record<string, unknown>): boolean {
 
 /* ---------- storage ---------- */
 
-let storedCache: { at: number; secret: string; values: Record<string, string> } | null = null;
-let statusCache: { at: number; ttl: number; value: SetupStatus } | null = null;
+/*
+ * Saved keys and setup status are cached briefly per organization (the key is the
+ * request's organization; no organization has its own empty entry), never shared.
+ */
+const storedCache = new Map<string, { at: number; secret: string; values: Record<string, string> }>();
+const statusCache = new Map<string, { at: number; ttl: number; value: SetupStatus }>();
+
+const cacheKey = () => currentOrgId() ?? '';
 
 /** Drop cached keys and setup status after a change (this server instance; others catch up within a minute). */
 export function invalidateWorkspaceCache() {
-  storedCache = null;
-  statusCache = null;
+  storedCache.clear();
+  statusCache.clear();
 }
 
 async function readStored(sql: Sql, env: TeamEnv): Promise<Record<string, string>> {
@@ -164,12 +171,20 @@ export async function loadStoredKeys(env: TeamEnv): Promise<Record<string, strin
 
   const secret = env.TEAM_SECRET_KEY as string;
 
-  if (storedCache && storedCache.secret === secret && Date.now() - storedCache.at < STORED_TTL_MS) {
-    return storedCache.values;
+  const key = cacheKey();
+
+  if (!key) {
+    return {};
+  }
+
+  const cached = storedCache.get(key);
+
+  if (cached && cached.secret === secret && Date.now() - cached.at < STORED_TTL_MS) {
+    return cached.values;
   }
 
   const values = await withSql(env, (sql) => readStored(sql, env));
-  storedCache = { at: Date.now(), secret, values };
+  storedCache.set(key, { at: Date.now(), secret, values });
 
   return values;
 }
@@ -245,7 +260,7 @@ export async function saveWorkspaceKey(
     await sql`
       insert into workspace_settings (name, value_encrypted, hint, updated_by, updated_at)
       values (${name}, ${sealed}, ${keyHint(value)}, ${admin.id}, now())
-      on conflict (name) do update
+      on conflict (org_id, name) do update
         set value_encrypted = excluded.value_encrypted, hint = excluded.hint,
             updated_by = excluded.updated_by, updated_at = now()`;
     await audit(sql, {
@@ -329,14 +344,22 @@ export interface SetupStatus {
  * re-checked once a minute, an unfinished one every few seconds.
  */
 export async function getSetupStatus(env: TeamEnv): Promise<SetupStatus> {
-  if (statusCache && Date.now() - statusCache.at < statusCache.ttl) {
-    return statusCache.value;
+  const key = cacheKey();
+  const cached = statusCache.get(key);
+
+  if (cached && Date.now() - cached.at < cached.ttl) {
+    return cached.value;
   }
 
-  const value = await withSql(env, async (sql) => {
-    const [{ admin }] = await sql<{ admin: boolean }[]>`
+  // Whether anyone has set this server up yet: a yes/no across organizations, nothing more.
+  const admin = await withSystem(env, 'auth.setup', async (sql) => {
+    const [row] = await sql<{ admin: boolean }[]>`
       select exists (select 1 from team_users where role in ('owner', 'admin')) as admin`;
 
+    return row.admin;
+  });
+
+  const value = await withSql(env, async (sql) => {
     // Devr Cloud: AI runs on the platform's keys, so it is always ready and nobody brings their own.
     if (editionName(env) === 'cloud') {
       return { hasAdmin: admin, hasAiKey: true, aiPerPerson: false };
@@ -356,7 +379,7 @@ export async function getSetupStatus(env: TeamEnv): Promise<SetupStatus> {
   });
 
   const complete = value.hasAdmin && value.hasAiKey;
-  statusCache = { at: Date.now(), ttl: complete ? STATUS_TTL_COMPLETE_MS : STATUS_TTL_INCOMPLETE_MS, value };
+  statusCache.set(key, { at: Date.now(), ttl: complete ? STATUS_TTL_COMPLETE_MS : STATUS_TTL_INCOMPLETE_MS, value });
 
   return value;
 }
