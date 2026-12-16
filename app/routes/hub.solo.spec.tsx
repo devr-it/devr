@@ -93,6 +93,16 @@ const press = (target: HTMLElement) =>
     rtl.fireEvent.click(target);
   });
 
+/** Opens an item's "More" menu (Radix opens on keyboard Enter in jsdom) and picks an entry. */
+const fromMenu = async (itemName: string, entry: string) => {
+  const trigger = rtl.screen.getByRole('button', { name: `More for ${itemName}` });
+
+  await rtl.act(async () => {
+    rtl.fireEvent.keyDown(trigger, { key: 'Enter' });
+  });
+  await press(await rtl.screen.findByRole('menuitem', { name: entry }));
+};
+
 const restoreStubs = () => vi.unstubAllGlobals();
 const savedNames = async () => (await soloStore.listSoloItems()).map((entry) => entry.name);
 
@@ -156,7 +166,7 @@ describe('solo Hub', () => {
     expect(await savedNames()).toEqual(['Commit style']);
     expect(screen.getByRole('tab', { name: /Skills/ }).textContent).toContain('2');
 
-    await press(screen.getByTitle('Delete'));
+    await fromMenu('Commit style', 'Delete');
 
     expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete "Commit style"?' }));
     await rtl.waitFor(() => expect(screen.queryByText('Commit style')).toBeNull());
@@ -171,7 +181,7 @@ describe('solo Hub', () => {
     expect(await screen.findByText('Editorial')).toBeTruthy();
     expect(screen.getByText('Recommended')).toBeTruthy();
 
-    await press(screen.getByTitle('Duplicate'));
+    await fromMenu('Editorial', 'Duplicate');
 
     expect(await screen.findByText('Editorial copy')).toBeTruthy();
 

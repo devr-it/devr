@@ -1,8 +1,8 @@
-import { Content, Item, Portal, Root, Separator, Trigger } from '@radix-ui/react-dropdown-menu';
 import { useMemo, useState } from 'react';
 import { useHydrated } from 'remix-utils/use-hydrated';
 import { PillSelect } from './PillSelect';
-import { focusRing, inputClass, primaryButton, quietButton, StatusPill } from '~/components/settings/ui';
+import { inputClass, primaryButton, quietButton, StatusPill } from '~/components/settings/ui';
+import { ActionMenu, ActionMenuDivider, ActionMenuEntry } from '~/components/ui/ActionMenu';
 import { confirmAction } from '~/components/ui/ConfirmHost';
 import { PersonAvatar } from '~/components/ui/PersonAvatar';
 import { TimeAgo } from '~/components/ui/TimeAgo';
@@ -47,12 +47,6 @@ export interface TeamInvite {
 
 export type TeamAct = (fields: Record<string, string>) => void;
 
-const menuItemClass =
-  'flex cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] text-devr-elements-textPrimary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-devr-elements-background-depth-2';
-
-const menuListClass =
-  'z-[250] min-w-[230px] rounded-[14px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 p-1 shadow-[var(--studio-shadow-lg)]';
-
 function RoleBadge({ role }: { role: string }) {
   return (
     <span
@@ -70,49 +64,11 @@ function RoleBadge({ role }: { role: string }) {
 }
 
 function RowMenu({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <Root modal={false}>
-      <Trigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className={classNames(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-devr-elements-textSecondary transition-colors hover:bg-devr-elements-background-depth-3 hover:text-devr-elements-textPrimary data-[state=open]:bg-devr-elements-background-depth-3',
-            focusRing,
-          )}
-        >
-          <span aria-hidden="true" className="i-ph:dots-three-bold text-[18px]" />
-        </button>
-      </Trigger>
-      <Portal>
-        <Content align="end" sideOffset={6} className={menuListClass}>
-          {children}
-        </Content>
-      </Portal>
-    </Root>
-  );
+  return <ActionMenu label={label}>{children}</ActionMenu>;
 }
 
-function MenuEntry({
-  icon,
-  label,
-  onSelect,
-  danger = false,
-}: {
-  icon: string;
-  label: string;
-  onSelect: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <Item onSelect={onSelect} className={classNames(menuItemClass, danger && '!text-red-600 dark:!text-red-400')}>
-      <span
-        aria-hidden="true"
-        className={classNames(icon, 'text-[16px]', danger ? 'text-current' : 'text-devr-elements-textSecondary')}
-      />
-      {label}
-    </Item>
-  );
+function MenuEntry(props: { icon: string; label: string; onSelect: () => void; danger?: boolean }) {
+  return <ActionMenuEntry {...props} />;
 }
 
 function SubHeading({ children, count }: { children: string; count: number }) {
@@ -172,7 +128,7 @@ function InviteRow({ invite, act, busy }: { invite: TeamInvite; act: TeamAct; bu
           label="Send a new link"
           onSelect={() => !busy && act({ intent: 'invite', email: invite.email, role: invite.role })}
         />
-        <Separator className="my-1 h-px bg-devr-elements-borderColor" />
+        <ActionMenuDivider />
         <MenuEntry icon="i-ph:x-circle" label="Cancel invite" danger onSelect={() => void revoke()} />
       </RowMenu>
     </li>
@@ -318,7 +274,7 @@ function MemberRow({
           ) : null}
           {can.removeAccess ? (
             <>
-              <Separator className="my-1 h-px bg-devr-elements-borderColor" />
+              <ActionMenuDivider />
               <MenuEntry icon="i-ph:user-minus" label="Remove access" danger onSelect={() => void removeAccess()} />
             </>
           ) : null}

@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, redirect, useLoaderData, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, redirect, useLoaderData, useNavigate, useSearchParams } from 'react-router';
 import type { LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { toast } from 'react-toastify';
 import { ClientOnly } from 'remix-utils/client-only';
@@ -11,6 +11,7 @@ import { ImportSkillsDialog, type ImportSource } from '~/components/hub/ImportSk
 import { soloHubBackend, teamHubBackend, type HubBackend } from '~/components/hub/hub-backend';
 import { StudioEmptyState, studioPrimaryAction, studioSecondaryAction } from '~/components/team/StudioEmptyState';
 import { inputClass, primaryButtonClass, secondaryButtonClass } from '~/components/team/TeamShell';
+import { ActionMenu, ActionMenuDivider, ActionMenuEntry } from '~/components/ui/ActionMenu';
 import { confirmAction } from '~/components/ui/ConfirmHost';
 import { getTeamEnv, isTeamModeConfigured } from '~/lib/.server/team/sql';
 import { pageTitle } from '~/lib/brand';
@@ -662,7 +663,7 @@ function ItemCard({
               <span className={item.icon || 'i-ph:lightning'} />
             </span>
           ) : null}
-          <div className="flex-none min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex gap-2 items-center">
               <h3 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-devr-elements-textPrimary">
                 {item.name}
@@ -695,64 +696,59 @@ function ItemCard({
             Only me
           </span>
         ) : null}
-        <span className="ml-auto flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
+        <span className="ml-auto flex items-center gap-1">
           <a
             href={`/?${item.kind === 'design' ? 'design' : 'skill'}=${item.id}`}
             title="Start a new project with this"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-2"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-devr-elements-borderColor bg-devr-elements-background-depth-1 px-3 text-[12.5px] font-medium text-devr-elements-textPrimary no-underline transition-colors hover:bg-devr-elements-background-depth-3"
           >
-            <span className="i-ph:play" />
+            <span aria-hidden="true" className="i-ph:play-fill text-[12px]" />
+            Use
           </a>
-          {backend.solo ? null : (
-            <a
-              href={`/hub/studio?kind=${item.kind}&id=${item.id}`}
-              title="Refine in the Studio (chat, uploads, live preview)"
-              className="flex h-7 w-7 items-center justify-center rounded-full text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-2"
-            >
-              <span className="i-ph:sparkle" />
-            </a>
-          )}
-          {item.kind === 'skill' ? (
-            <button
-              type="button"
-              title="Download as SKILL.md"
-              onClick={() => void downloadSkill(backend, item).catch((cause: Error) => onChanged(cause.message, true))}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-2"
-            >
-              <span className="i-ph:download-simple" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={busy}
-            title="Duplicate"
-            onClick={() => void act(() => backend.duplicate(item), `Duplicated ${item.name}`)}
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-2"
-          >
-            <span className="i-ph:copy" />
-          </button>
-          {isAdmin && !backend.solo && item.kind === 'design' && !item.isDefault && item.visibility === 'team' ? (
-            <button
-              type="button"
+          <ActionMenu label={`More for ${item.name}`}>
+            {backend.solo ? null : (
+              <ActionMenuEntry
+                icon="i-ph:sparkle"
+                label="Refine with AI"
+                href={`/hub/studio?kind=${item.kind}&id=${item.id}`}
+              />
+            )}
+            {item.kind === 'skill' ? (
+              <ActionMenuEntry
+                icon="i-ph:download-simple"
+                label="Download SKILL.md"
+                onSelect={() =>
+                  void downloadSkill(backend, item).catch((cause: Error) => onChanged(cause.message, true))
+                }
+              />
+            ) : null}
+            <ActionMenuEntry
+              icon="i-ph:copy"
+              label="Duplicate"
               disabled={busy}
-              title="Mark as recommended"
-              onClick={() => void act(() => backend.setDefault(item), `${item.name} is now recommended`)}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-2"
-            >
-              <span className="i-ph:star" />
-            </button>
-          ) : null}
-          {item.canEdit && !item.isDefault ? (
-            <button
-              type="button"
-              disabled={busy}
-              title="Delete"
-              onClick={() => void askThenDelete()}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-devr-elements-textSecondary hover:bg-red-500/10 hover:text-red-600"
-            >
-              <span className="i-ph:trash" />
-            </button>
-          ) : null}
+              onSelect={() => void act(() => backend.duplicate(item), `Duplicated ${item.name}`)}
+            />
+            {isAdmin && !backend.solo && item.kind === 'design' && !item.isDefault && item.visibility === 'team' ? (
+              <ActionMenuEntry
+                icon="i-ph:star"
+                label="Mark as recommended"
+                disabled={busy}
+                onSelect={() => void act(() => backend.setDefault(item), `${item.name} is now recommended`)}
+              />
+            ) : null}
+            {item.canEdit && !item.isDefault ? (
+              <>
+                <ActionMenuDivider />
+                <ActionMenuEntry
+                  icon="i-ph:trash"
+                  label="Delete"
+                  danger
+                  disabled={busy}
+                  onSelect={() => void askThenDelete()}
+                />
+              </>
+            ) : null}
+          </ActionMenu>
         </span>
       </div>
     </div>
@@ -842,10 +838,11 @@ export default function HubPage() {
           const updated = new URLSearchParams(current);
           updated.set('tab', next);
           updated.delete('import');
+          updated.delete('item');
 
           return updated;
         },
-        { replace: true, preventScrollReset: true },
+        { preventScrollReset: true },
       );
       setFilterText('');
     },
@@ -928,7 +925,14 @@ export default function HubPage() {
     designs: items?.filter((item) => item.kind === 'design').length,
   };
 
-  const open = async (summary: LibraryItem) => {
+  /*
+   * An opened skill or design is part of the address (?item=<id>), so the browser's Back closes
+   * it and returns to the list instead of leaving the Hub, and a link can open one directly.
+   */
+  const navigate = useNavigate();
+  const openedHere = useRef(false);
+
+  const open = async (summary: LibraryItem, fromAddress = false) => {
     let item = summary;
 
     if (summary.size !== undefined) {
@@ -952,6 +956,61 @@ export default function HubPage() {
       visibility: item.visibility,
       readOnly: !item.canEdit,
     });
+
+    if (!fromAddress && params.get('item') !== item.id) {
+      openedHere.current = true;
+      setParams(
+        (current) => {
+          const updated = new URLSearchParams(current);
+          updated.set('item', item.id);
+
+          return updated;
+        },
+        { preventScrollReset: true },
+      );
+    }
+  };
+
+  const itemInAddress = params.get('item');
+
+  // Back (or a link) changed ?item=: follow it.
+  useEffect(() => {
+    if (!itemInAddress) {
+      openedHere.current = false;
+      setEditing((current) => (current?.id || current?.readOnly ? null : current));
+
+      return;
+    }
+
+    const wanted = items?.find((entry) => entry.id === itemInAddress);
+
+    if (wanted && editing?.name !== wanted.name) {
+      void open(wanted, true);
+    }
+  }, [itemInAddress, items]);
+
+  const closeEditor = () => {
+    setEditing(null);
+
+    if (!params.get('item')) {
+      return;
+    }
+
+    if (openedHere.current) {
+      // Undo the step Open added, so Back from the list leaves the Hub as expected.
+      openedHere.current = false;
+      navigate(-1);
+    } else {
+      setParams(
+        (current) => {
+          const updated = new URLSearchParams(current);
+          updated.delete('item');
+
+          return updated;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+    }
   };
 
   const info = TAB_INFO[tab];
@@ -1199,9 +1258,9 @@ export default function HubPage() {
           initial={editing}
           aiModel={aiModel}
           backend={backend}
-          onClose={() => setEditing(null)}
+          onClose={closeEditor}
           onSaved={(item) => {
-            setEditing(null);
+            closeEditor();
             toast.success(`Saved ${item.name}`);
             void refreshItems();
           }}
