@@ -91,7 +91,7 @@ const fnTool = (name: string) => ({ type: 'function' as const, name, inputSchema
 
 function options(extra: Partial<Options> = {}): Options {
   return {
-    prompt: [{ role: 'user', content: [{ type: 'text', text: 'Make a pricing page.' }] }],
+    prompt: [{ role: 'user', content: [{ type: 'text', text: 'Make a landing page.' }] }],
     tools: [fnTool('files_read'), fnTool('agent_plan')],
     toolChoice: { type: 'required' as const },
     ...extra,
@@ -424,7 +424,7 @@ describe('withAgentToolCallRecovery on its own', () => {
     );
     const prompt = [
       { role: 'system', content: 'Build carefully.' },
-      { role: 'user', content: [{ type: 'text', text: 'Make a pricing page.' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Make a landing page.' }] },
     ] as Options['prompt'];
 
     await recover(provider, { prompt });
@@ -910,7 +910,7 @@ describe('the wrappers inside streamText', () => {
 
     const run = await streamText({
       model: withAgentStreamDeadlines(provider),
-      prompt: 'Make a pricing page.',
+      prompt: 'Make a landing page.',
       ...MUST_CALL_TOOL,
       tools: {
         agent_plan: tool({ inputSchema: anyObject, execute: plan }),
@@ -1070,7 +1070,7 @@ describe('the wrappers inside streamText', () => {
 
       const run = await streamText({
         model: withAgentToolCallRecovery(withAgentStreamDeadlines(provider), () => reasonLog.push('tool-call')),
-        prompt: 'Make a pricing page.',
+        prompt: 'Make a landing page.',
         ...MUST_CALL_TOOL,
         tools: { agent_plan: tool({ inputSchema: anyObject, execute: plan }) },
         streamRetries: 0,
@@ -1098,7 +1098,7 @@ describe('the wrappers inside streamText', () => {
 
     const run = await streamText({
       model: withAgentToolCallRecovery(withAgentStreamDeadlines(provider), retried),
-      prompt: 'Make a pricing page.',
+      prompt: 'Make a landing page.',
       ...MUST_CALL_TOOL,
       tools: { agent_plan: tool({ inputSchema: anyObject, execute: plan }) },
       streamRetries: 0,

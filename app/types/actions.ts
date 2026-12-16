@@ -40,10 +40,14 @@ export type LlmErrorAlertType = AlertCopy & {
   type: 'error' | 'warning';
   content?: string;
   provider?: string;
-  errorType?: 'authentication' | 'rate_limit' | 'quota' | 'credits' | 'setup' | 'network' | 'unknown';
+  errorType?: 'authentication' | 'rate_limit' | 'quota' | 'notice' | 'setup' | 'network' | 'unknown';
 
-  /** A next step shown as a button, e.g. "Buy credits" → Settings → Billing. */
+  /** A next step shown as a button (the server's notice may name one). */
   action?: { label: string; href: string };
+
+  /** A notice from the server: the sentence and icon it asks for. */
+  summary?: string;
+  icon?: string;
 };
 
 /** One file's edits since it was first loaded, used by the diff view. */

@@ -9,7 +9,6 @@ import {
   type SpendState,
 } from './team-data';
 import { ApiError } from '~/lib/.server/api/errors';
-import { platformAiMissingError } from '~/lib/.server/cloud-readiness';
 import { getEdition } from '~/lib/.server/edition';
 import { resolveTaskModel, routingEnv, type RouteTask } from '~/lib/.server/llm/routing';
 import { createSpendMeter, type SpendMeter } from '~/lib/.server/llm/spend-meter';
@@ -41,7 +40,7 @@ export interface RequestKeys {
   apiKeys: Record<string, string>;
 }
 
-/** The keys a request runs on, the 402 the key policy answers with, or (Devr Cloud) the 503 for a server not set up yet. */
+/** The keys a request runs on, the 402 the key policy answers with, or the edition's 503 for a server not set up yet. */
 export async function resolveRequestKeys(options: {
   teamEnv: TeamEnv;
   teamUser: TeamUser | undefined;
@@ -50,15 +49,16 @@ export async function resolveRequestKeys(options: {
 }): Promise<RequestKeys | ApiError> {
   const { teamEnv, teamUser } = options;
 
-  // Devr Cloud: every call runs on the platform's keys and is charged in credits; personal and browser keys are ignored.
-  const platformOnly = (await getEdition(teamEnv)).platformKeysOnly;
+  // Some editions run every call on the platform's keys; personal and browser keys are then ignored.
+  const edition = await getEdition(teamEnv);
+  const platformOnly = edition.platformKeysOnly;
 
-  // ...so a Cloud server without its AI keys or Stripe keys says so (503) instead of a confusing key or credits error.
+  // ...so a server not set up for that says so (503) instead of a confusing key error.
   if (platformOnly) {
-    const missing = platformAiMissingError((options.env ?? teamEnv) as Record<string, unknown>);
+    const missing = edition.unavailable((options.env ?? teamEnv) as Record<string, unknown>);
 
     if (missing) {
-      return missing;
+      return new ApiError(missing.message, { status: 503, code: missing.code, isRetryable: false });
     }
   }
 
@@ -122,25 +122,28 @@ type MeterSteps = Parameters<SpendMeter['requestUsdWith']>[0];
 export const EMAIL_UNVERIFIED_MESSAGE =
   'Confirm your email to start building: open the link we sent you, or use “Send a new link” at the bottom of the page.';
 
-export interface CreditGate {
+export interface AllowanceGate {
   /** The 402 to answer with instead of calling a model, or null. */
   refusal: ApiError | null;
 
   /**
-   * Stop condition for a build: ends it after the step that spends the
-   * organization's last credits (the next request is then refused). Null
-   * when nothing is metered (Community).
+   * Stop condition for a build: ends it after the step that spends what the
+   * organization has left (the next request is then refused). Null when
+   * nothing is metered (Community).
    */
   stopAtZero(meter: Pick<SpendMeter, 'requestUsdWith'>): ((input: { steps: MeterSteps }) => boolean) | null;
 }
 
 /**
- * Devr Cloud: the organization needs an active plan and credits before any
- * model call. Community: always allowed, nothing to stop. The per-person and
- * per-build limits (checkSpending) apply in both.
+ * Whether the edition lets the organization spend before any model call.
+ * Community: always allowed, nothing to stop. The per-person and per-build
+ * limits (checkSpending) apply in every edition.
  */
-export async function checkCredits(options: { teamEnv: TeamEnv; teamUser: TeamUser | undefined }): Promise<CreditGate> {
-  // Signed up with an email address that is not confirmed yet (Devr Cloud): nothing is built until it is.
+export async function checkAllowance(options: {
+  teamEnv: TeamEnv;
+  teamUser: TeamUser | undefined;
+}): Promise<AllowanceGate> {
+  // Signed up with an email address that is not confirmed yet: nothing is built until it is.
   if (options.teamUser?.emailUnverified) {
     return {
       refusal: new ApiError(EMAIL_UNVERIFIED_MESSAGE, { status: 403, code: 'email_unverified', isRetryable: false }),
@@ -149,30 +152,34 @@ export async function checkCredits(options: { teamEnv: TeamEnv; teamUser: TeamUs
   }
 
   const edition = await getEdition(options.teamEnv);
-  const check = await edition.checkCredits(options.teamEnv, options.teamUser);
+  const check = await edition.checkAllowance(options.teamEnv, options.teamUser);
 
   if (!check.allowed) {
     return {
-      refusal: new ApiError(check.message, { status: 402, code: check.code, isRetryable: false }),
+      refusal: new ApiError(check.message, {
+        status: 402,
+        code: check.code,
+        isRetryable: false,
+        notice: check.notice,
+      }),
       stopAtZero: () => null,
     };
   }
 
-  const { remainingMicro } = check;
+  const { remaining } = check;
 
   return {
     refusal: null,
     stopAtZero: (meter) =>
-      remainingMicro === null
+      remaining === null
         ? null
-        : ({ steps }) => edition.creditsFor(options.teamEnv, meter.requestUsdWith(steps)) >= remainingMicro,
+        : ({ steps }) => edition.unitsFor(options.teamEnv, meter.requestUsdWith(steps)) >= remaining,
   };
 }
 
 /**
- * Writes the meter's pending rows for a team member, marking calls billed to
- * their own keys, then charges them to the organization's credits (Devr Cloud;
- * a no-op in Community).
+ * Writes the meter's pending rows for a team member, marking calls paid with
+ * their own keys, then hands them to the edition (a no-op in Community).
  */
 export async function flushMeteredUsage(
   teamEnv: TeamEnv,
@@ -221,12 +228,12 @@ export interface SideCall {
   provider: string;
   model: string;
 
-  /** The keys the call may use (empty in Devr Cloud: the platform's keys only). */
+  /** The keys the call may use (empty when the edition runs on the platform's keys only). */
   apiKeys: Record<string, string>;
 
   /**
-   * After the call: records its usage under the task name and charges it
-   * (Devr Cloud). Never throws, so a finished answer is never lost to it.
+   * After the call: records its usage under the task name and hands it to
+   * the edition. Never throws, so a finished answer is never lost to it.
    */
   record(usage: Parameters<SpendMeter['add']>[1]): Promise<void>;
 }
@@ -236,7 +243,7 @@ export interface SideCall {
  * (briefs, check plans, suggestions, Hub drafts, the prompt improver), with
  * the same rules as the chat: the key policy, the person's and workspace's
  * daily and monthly limits (no per-build limit: it is not part of a build),
- * and in Devr Cloud the organization's plan and credits. Returns the 402 to
+ * and what the edition allows. Returns the 402 to
  * answer with instead of calling a model, or the call's model and keys.
  */
 export async function prepareSideCall(options: {
@@ -248,7 +255,7 @@ export async function prepareSideCall(options: {
   /** The routing task that picks the model. */
   routeTask: RouteTask;
 
-  /** The name the call's usage is recorded and charged under (see taskLabel). */
+  /** The name the call's usage is recorded under (see taskLabel). */
   usageTask: string;
   picked: { model: string; provider: string };
   projectId?: string;
@@ -274,10 +281,10 @@ export async function prepareSideCall(options: {
     return budgetReachedError(block);
   }
 
-  const credits = await checkCredits({ teamEnv, teamUser });
+  const allowance = await checkAllowance({ teamEnv, teamUser });
 
-  if (credits.refusal) {
-    return credits.refusal;
+  if (allowance.refusal) {
+    return allowance.refusal;
   }
 
   const { model, provider } = await resolveTaskModel(
@@ -328,7 +335,7 @@ export async function prepareSideCall(options: {
 }
 
 /**
- * A side call's refusal (key policy, spending limit, credits) in the route's
+ * A side call's refusal (key policy, spending limit, the edition's allowance) in the route's
  * own answer shape: its usual empty answer plus the reason and code, with the
  * refusal's status (402), so the page can show why nothing came back.
  */

@@ -70,11 +70,11 @@ describe('skill import', () => {
 
   it('without SKILL.md, every markdown file is a skill (README skipped)', () => {
     const skills = skillsFromFiles([
-      { path: 'a/checkout-flow.md', text: 'Always show the total before the pay button, and confirm after paying.' },
+      { path: 'a/empty-states.md', text: 'Every empty list says what goes there and offers the first step.' },
       { path: 'README.md', text: '# Readme\n\nThis is the readme of the collection.' },
       { path: 'notes.txt', text: 'not markdown at all, ignored' },
     ]);
-    expect(skills.map((skill) => skill.name)).toEqual(['Checkout flow']);
+    expect(skills.map((skill) => skill.name)).toEqual(['Empty states']);
   });
 
   it('exports skills back to SKILL.md that imports the same', () => {

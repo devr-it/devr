@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * next-step suggestions, Hub drafts, Design System Studio) in Community:
  * team mode applies the key policy and the daily and monthly limits before
  * any model call and records each call's usage under its own task name;
- * nothing is ever charged in credits; solo mode keeps using the cookie keys.
+ * nothing is ever metered by the edition; solo mode keeps using the cookie keys.
  */
 
 const { generateText, languageModel, memberApiKeys, aiKeysPolicy, budgetState, recordUsage } = vi.hoisted(() => ({

@@ -3,6 +3,7 @@
  * the navigation rail for signed-in team members, toasts and confirm dialogs,
  * plus the error page shown when a route fails.
  */
+import { cloudExtension } from '@devr/cloud/extension';
 import * as nano from '@nanostores/react';
 import resetCssUrl from '@unocss/reset/tailwind-compat.css?url';
 import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
@@ -128,7 +129,7 @@ const PREPAINT_SCRIPT = indent.stripIndents`
 export function loader({ context }: LoaderFunctionArgs) {
   const member = context.teamUser;
 
-  // Community or Devr Cloud (billing screens and the credit chip); a plain value, no secrets.
+  // Community or Devr Cloud (the Cloud code's own screens); a plain value, no secrets.
   const edition = editionName(context.cloudflare?.env);
 
   if (!member) {
@@ -154,7 +155,7 @@ export function loader({ context }: LoaderFunctionArgs) {
  * boot. That covers the public landing page, first-run setup, and public app
  * pages (remix and share links), which should stay light for visitors.
  */
-const STANDALONE_PATHS = new Set(['/welcome', '/setup', '/pricing', '/terms', '/privacy']);
+const STANDALONE_PATHS = new Set<string>(['/welcome', '/setup', ...cloudExtension.standalonePaths]);
 const STANDALONE_PATH_PREFIXES = ['/remix/', '/share/'];
 
 function isStandalonePath(pathname: string): boolean {

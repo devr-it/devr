@@ -111,7 +111,7 @@ describe.skipIf(!url)('remix and share (Postgres)', () => {
     );
   });
 
-  it('remixes the code only, credits the original and leaves data and secrets behind', async () => {
+  it('remixes the code only, names the original and leaves data and secrets behind', async () => {
     // Not remixable, but the teammate can open the project: allowed.
     const copy = await remixApp(env, users.teammate, 'rooms');
     expect(copy).toMatchObject({ name: 'rooms app (remix)', files: 2, skipped: { secret: 1, data: 1, binary: 0 } });

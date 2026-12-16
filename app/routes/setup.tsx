@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { data, Form, Link, redirect, useActionData, useLoaderData, useNavigation } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { WhereAppsGo } from '~/components/hosting/WhereAppsGo';
@@ -366,18 +367,22 @@ function AiStep({
   );
 }
 
-/** Devr Cloud: AI runs on the platform's keys and is paid from the organization's credits. */
+/** Fallback wording for the AI step when the platform's keys are used (the Cloud code has its own). */
+const AI_INCLUDED = {
+  title: 'AI is included',
+  subtitle: 'This server runs your builds on its own AI models, so there is no key to add.',
+  note: 'Devr picks the right model for each step.',
+};
+
+/** An edition that runs AI on the platform's keys: nothing to add here. */
 function AiIncludedStep() {
+  const copy = cloudExtension.copy.aiIncluded ?? AI_INCLUDED;
+
   return (
     <>
-      <StepHeader
-        title="AI is included"
-        subtitle="Devr Cloud runs your builds on its own AI models, so there is no key to add. AI use is paid from your organization’s credits."
-      />
+      <StepHeader title={copy.title} subtitle={copy.subtitle} />
       <section className="rounded-[16px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 p-5">
-        <p className="text-[13px] text-devr-elements-textSecondary">
-          Devr picks the right model for each step. Choose a plan and see your balance in Settings → Billing.
-        </p>
+        <p className="text-[13px] text-devr-elements-textSecondary">{copy.note}</p>
       </section>
       <footer className="mt-8 flex items-center justify-end gap-3">
         <Link to={`/setup?step=${nextStep('ai')}`} className={primaryButtonClass}>

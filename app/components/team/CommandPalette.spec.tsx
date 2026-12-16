@@ -78,8 +78,9 @@ describe('CommandPalette', () => {
     expect(within(dialog).queryByText('Build speed')).toBeNull();
   });
 
-  it('lists the same settings sections as Settings: members see their Usage, and Billing in Devr Cloud', async () => {
-    const { visibleSections } = await import('~/components/settings/sections');
+  it('lists the same settings sections as Settings: members see their Usage, and Cloud sections in Devr Cloud', async () => {
+    const { SETTINGS_SECTIONS, visibleSections } = await import('~/components/settings/sections');
+    const cloudOnly = SETTINGS_SECTIONS.filter((section) => section.cloudOnly).map((section) => section.label);
 
     for (const [isAdmin, cloud] of [
       [false, false],
@@ -93,14 +94,17 @@ describe('CommandPalette', () => {
       const listed: string[] = visibleSections(isAdmin, true, cloud).map((section) => section.label);
       const search = within(dialog).getByRole('textbox', { name: 'Search' });
 
-      for (const label of ['Account', 'Where your apps go', 'Usage', 'Billing', 'Build speed', 'Help']) {
+      for (const label of ['Account', 'Where your apps go', 'Usage', 'Build speed', 'Help', ...cloudOnly]) {
         fireEvent.change(search, { target: { value: label } });
 
         const shown = within(dialog).queryAllByText(label).length > 0;
         expect([label, shown]).toEqual([label, listed.includes(label)]);
       }
 
-      expect(listed.includes('Billing')).toBe(cloud);
+      for (const label of cloudOnly) {
+        expect(listed.includes(label)).toBe(cloud);
+      }
+
       expect(listed).toContain('Usage');
 
       view.unmount();

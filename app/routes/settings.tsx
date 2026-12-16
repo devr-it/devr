@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { Link, redirect, useLoaderData } from 'react-router';
 import type { LoaderFunctionArgs, MetaFunction } from 'react-router';
@@ -10,7 +11,6 @@ import {
   resolveSection,
   SETTINGS_SECTIONS,
   visibleSections,
-  type SettingsSectionId,
 } from '~/components/settings/sections';
 import { focusRing } from '~/components/settings/ui';
 import { listSignInMethods } from '~/lib/.server/team/oauth-signin';
@@ -85,15 +85,23 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
   return { section, account, teamMode, appAddresses, cloud };
 }
 
-/** Billing comes from the Devr Cloud code; the Community tree has none and never shows the section. */
-function NoBilling() {
+type SectionComponent = ComponentType<{ account: SettingsAccount | null; appAddresses?: AppAddressSummary | null }>;
+
+/** A Cloud section whose screen is missing from the Cloud code shows nothing. */
+function NoPanel() {
   return null;
 }
 
-const SECTION_COMPONENTS: Record<
-  SettingsSectionId,
-  ComponentType<{ account: SettingsAccount | null; appAddresses?: AppAddressSummary | null }>
-> = {
+/** Sections the Devr Cloud code adds (none in the Community tree), each loaded on first view. */
+const CLOUD_COMPONENTS: Record<string, SectionComponent> = Object.fromEntries(
+  cloudExtension.settingsSections.map((section) => [
+    section.id,
+    lazy(() => import('@devr/cloud/ui').then((module) => ({ default: module.SettingsPanels[section.id] ?? NoPanel }))),
+  ]),
+);
+
+const SECTION_COMPONENTS: Record<string, SectionComponent> = {
+  ...CLOUD_COMPONENTS,
   account: lazy(() => import('~/components/settings/AccountSection')),
   appearance: lazy(() => import('~/components/settings/AppearanceSection')),
   models: lazy(() => import('~/components/settings/ModelsSection')),
@@ -102,7 +110,6 @@ const SECTION_COMPONENTS: Record<
   hosting: lazy(() => import('~/components/settings/HostingSection')),
   usage: lazy(() => import('~/components/settings/UsageSection')),
   speed: lazy(() => import('~/components/settings/BuildSpeedSection')),
-  billing: lazy(() => import('@devr/cloud/ui').then((module) => ({ default: module.BillingSection ?? NoBilling }))),
   help: lazy(() => import('~/components/settings/HelpSection')),
 };
 
@@ -149,7 +156,7 @@ export default function SettingsRoute() {
   const { section, account, teamMode, appAddresses, cloud } = useLoaderData<typeof loader>();
   const active = section ?? DEFAULT_SECTION;
   const sections = visibleSections(teamMode && isAdminRole(account?.role), teamMode, cloud);
-  const Section = SECTION_COMPONENTS[active];
+  const Section = SECTION_COMPONENTS[active] ?? NoPanel;
 
   return (
     <main className="min-h-full w-full overflow-y-auto bg-devr-elements-background-depth-2">

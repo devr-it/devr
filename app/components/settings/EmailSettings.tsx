@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { Group, Row, secondaryButton, SkeletonRows, StatusPill, type StatusTone } from './ui';
@@ -22,8 +23,10 @@ interface OutboxRow {
 }
 
 interface EmailState {
-  preferences: { billing: boolean; product: boolean };
-  billingAlerts: boolean;
+  preferences: Record<string, boolean>;
+
+  /** The optional kinds of mail this server sends, in order. */
+  categories: { id: string; label: string; description: string }[];
   admin: {
     status: { configured: boolean; transport: string; label: string; from: string; problem: string | null };
     recent: OutboxRow[];
@@ -41,10 +44,13 @@ const KIND_LABELS: Record<string, string> = {
   test: 'Test email',
 };
 
+/** Prefixes the Cloud code puts on its kinds of mail, left out of the label. */
+const KIND_PREFIX = new RegExp(`^(${cloudExtension.emailKindPrefixes.join('|') || '(?!)'})`);
+
 const kindLabel = (kind: string) =>
   KIND_LABELS[kind] ??
   kind
-    .replace(/^(billing|operator)_/, '')
+    .replace(KIND_PREFIX, '')
     .replace(/_/g, ' ')
     .replace(/^./, (c) => c.toUpperCase());
 
@@ -154,30 +160,22 @@ export function EmailSettings() {
         <Row label="Account and security" description="Invites, password resets and security notices.">
           <Switch checked disabled aria-label="Account and security email (always on)" />
         </Row>
-        {state.billingAlerts ? (
+        {state.categories.map((category) => (
           <Row
-            label="Billing alerts"
-            htmlFor="email-billing"
-            description="Renewals, credits added, low balance and plan changes. A failed payment or running out of credits is always sent."
+            key={category.id}
+            label={category.label}
+            htmlFor={`email-${category.id}`}
+            description={category.description}
           >
             <Switch
-              id="email-billing"
-              checked={preferences.billing}
+              id={`email-${category.id}`}
+              checked={preferences[category.id] ?? true}
               disabled={saving}
-              aria-label="Billing alerts by email"
-              onCheckedChange={(value) => void save({ billing: value })}
+              aria-label={`${category.label} by email`}
+              onCheckedChange={(value) => void save({ [category.id]: value })}
             />
           </Row>
-        ) : null}
-        <Row label="Product updates" htmlFor="email-product" description="Occasional news about what’s new in Devr.">
-          <Switch
-            id="email-product"
-            checked={preferences.product}
-            disabled={saving}
-            aria-label="Product updates by email"
-            onCheckedChange={(value) => void save({ product: value })}
-          />
-        </Row>
+        ))}
       </Group>
 
       {admin ? (

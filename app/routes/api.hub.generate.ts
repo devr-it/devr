@@ -9,7 +9,7 @@ import { createScopedLogger } from '~/utils/logger';
  * POST /api/hub/generate: a first draft of a Hub skill or design system from
  * a sentence ("dark fintech with emerald", "how we handle API errors").
  * Only drafts: the editor shows it and nothing is stored here. Members only;
- * keys, limits, credits and usage follow the chat's rules.
+ * keys, limits, allowance and usage follow the chat's rules.
  */
 
 const log = createScopedLogger('hub-draft');

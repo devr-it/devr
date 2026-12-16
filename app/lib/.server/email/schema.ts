@@ -1,3 +1,4 @@
+import { PREFERENCE_COLUMNS } from './preferences';
 import { randomToken } from '~/lib/.server/team/password';
 import type { Sql } from '~/lib/.server/team/sql';
 
@@ -5,7 +6,7 @@ import type { Sql } from '~/lib/.server/team/sql';
  * Email tables, created with the team schema (both editions):
  *
  * - email_outbox: every email Devr sends, queued first and then delivered;
- *   dedupe_key is unique per organization, so the same notice (a webhook delivered twice, a
+ *   dedupe_key is unique per organization, so the same notice (a callback delivered twice, a
  *   double click) is only ever sent once. Bodies are emptied once a row is
  *   sent or given up on, and sealed with TEAM_SECRET_KEY while they wait when
  *   that key is set (invite and reset links are in them).
@@ -42,10 +43,14 @@ export async function ensureEmailSchema(tx: Sql): Promise<void> {
   await tx`
     create table if not exists email_preferences (
       user_id uuid primary key references team_users(id) on delete cascade,
-      billing_alerts boolean not null default true,
       product_updates boolean not null default true,
       updated_at timestamptz not null default now()
     )`;
+
+  // One on/off column per optional kind of mail the Cloud code adds (checked names, see preferences.ts).
+  for (const column of PREFERENCE_COLUMNS) {
+    await tx.unsafe(`alter table email_preferences add column if not exists ${column} boolean not null default true`);
+  }
 
   await tx`
     create table if not exists email_settings (

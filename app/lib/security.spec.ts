@@ -61,7 +61,7 @@ describe('getTrustedClientIP', () => {
     expect(guard.getTrustedClientIP(req)).toBeUndefined();
   });
 
-  it('uses x-real-ip only after the operator opts in', () => {
+  it('uses x-real-ip only after the server is told to trust it', () => {
     const req = bare({ 'x-real-ip': '203.0.113.50' });
 
     expect(guard.getTrustedClientIP(req)).toBeUndefined();
@@ -113,7 +113,7 @@ describe('rate budget (checkRateLimit)', () => {
     const ctx = { clientAddress: nextClient() };
 
     for (let n = 0; n < 130; n += 1) {
-      expect(guard.checkRateLimit(at('/pricing'), '/pricing', ctx)).toEqual({ allowed: true });
+      expect(guard.checkRateLimit(at('/projects'), '/projects', ctx)).toEqual({ allowed: true });
     }
   });
 

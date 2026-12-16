@@ -78,7 +78,7 @@ export function clearRegisteredPrices() {
  * Returns null when the list carries no usable price. Cache prices default to
  * the input price when the list does not give one (no discount assumed).
  */
-export function priceFromPerToken(pricing: {
+export function priceFromPerToken(rates: {
   prompt?: unknown;
   completion?: unknown;
   input_cache_read?: unknown;
@@ -89,8 +89,8 @@ export function priceFromPerToken(pricing: {
     return Number.isFinite(number) && number >= 0 ? round(number * 1_000_000) : undefined;
   };
 
-  const input = perMillion(pricing.prompt);
-  const output = perMillion(pricing.completion);
+  const input = perMillion(rates.prompt);
+  const output = perMillion(rates.completion);
 
   if (input === undefined || output === undefined) {
     return null;
@@ -99,8 +99,8 @@ export function priceFromPerToken(pricing: {
   return {
     input,
     output,
-    cacheRead: perMillion(pricing.input_cache_read) ?? input,
-    cacheWrite: perMillion(pricing.input_cache_write) ?? input,
+    cacheRead: perMillion(rates.input_cache_read) ?? input,
+    cacheWrite: perMillion(rates.input_cache_write) ?? input,
   };
 }
 

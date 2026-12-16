@@ -126,7 +126,10 @@ export async function testKey(name: string, key: string, fetchImpl: Fetch = fetc
         message: `${probe.service} recognised the key but refused it. Check that it is active and has access.`,
       };
     case 402:
-      return { ok: false, message: `${probe.service} accepted the key, but the account needs credit or billing.` };
+      return {
+        ok: false,
+        message: `${probe.service} accepted the key, but the account has no funds or payment method set up.`,
+      };
     case 429:
       return {
         ok: true,

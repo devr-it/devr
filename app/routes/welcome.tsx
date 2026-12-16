@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import * as React from 'react';
 import { redirect, useLoaderData } from 'react-router';
 import type { LoaderFunctionArgs, MetaFunction } from 'react-router';
@@ -633,11 +634,7 @@ export default function WelcomeRoute() {
                   </li>
                 </>
               ) : null}
-              {[
-                { href: '/pricing', label: 'Pricing' },
-                { href: '/terms', label: 'Terms' },
-                { href: '/privacy', label: 'Privacy' },
-              ].map((item) => (
+              {cloudExtension.footerLinks.map((item) => (
                 <li key={item.href}>
                   <a className="hover:text-devr-elements-textPrimary" href={item.href}>
                     {item.label}

@@ -287,7 +287,7 @@ export function OwnKeysSection({ onView }: { onView?: (view: MemberKeysView) => 
 
     if (result) {
       if (result === 'connected') {
-        notify.success('OpenRouter connected. Your builds now use your own OpenRouter credit.');
+        notify.success('OpenRouter connected. Your builds now use your own OpenRouter account.');
         void refreshTeamDefaults();
       } else if (result === 'cancelled') {
         notify.info('OpenRouter sign-in cancelled.');
@@ -369,7 +369,7 @@ export function OwnKeysSection({ onView }: { onView?: (view: MemberKeysView) => 
               : view.teamProviders.length > 0
                 ? 'Right now your builds use the team’s key.'
                 : 'Your team has no shared key, so add your own to build.'}{' '}
-          Uses pay-as-you-go credit with the AI service. A Claude or ChatGPT subscription can’t be used by other apps.
+          Uses pay-as-you-go usage with the AI service. A Claude or ChatGPT subscription can’t be used by other apps.
         </p>
       </Group>
       {view.isAdmin ? <PolicyPicker policy={view.policy} canEdit={view.isOwner} onChange={update} /> : null}

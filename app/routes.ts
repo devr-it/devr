@@ -1,4 +1,16 @@
-import type { RouteConfig } from '@react-router/dev/routes';
+import { existsSync } from 'node:fs';
+import type { RouteConfig, RouteConfigEntry } from '@react-router/dev/routes';
+
+/*
+ * Devr Cloud's own pages and API (app/cloud/route-config.ts) when the Cloud
+ * code is present. The public Community tree has no app/cloud/, so those
+ * routes do not exist there at all. This file runs at build time in Node.
+ */
+const cloudConfig = new URL('./cloud/route-config.ts', import.meta.url);
+
+const cloudRoutes: RouteConfigEntry[] = existsSync(cloudConfig)
+  ? ((await import(/* @vite-ignore */ cloudConfig.href)) as { default: RouteConfigEntry[] }).default
+  : [];
 
 /*
  * React Router's file-route helper currently pulls CommonJS lodash modules into
@@ -16,9 +28,6 @@ export default [
   },
   { file: 'routes/git.tsx', path: '/git' },
   { file: 'routes/login.tsx', path: '/login' },
-  { file: 'routes/signup.tsx', path: '/signup' },
-  { file: 'routes/verify-email.$token.tsx', path: '/verify-email/:token' },
-  { file: 'routes/api.signup.resend.ts', path: '/api/signup/resend' },
   { file: 'routes/welcome.tsx', path: '/welcome' },
   { file: 'routes/setup.tsx', path: '/setup' },
   { file: 'routes/workspace-keys.tsx', path: '/workspace-keys' },
@@ -59,15 +68,6 @@ export default [
   { file: 'routes/api.infra.ts', path: '/api/infra' },
   { file: 'routes/api.hosting.ts', path: '/api/hosting' },
   { file: 'routes/api.usage.ts', path: '/api/usage' },
-  { file: 'routes/api.billing.ts', path: '/api/billing' },
-  { file: 'routes/api.billing.checkout.ts', path: '/api/billing/checkout' },
-  { file: 'routes/api.billing.portal.ts', path: '/api/billing/portal' },
-  { file: 'routes/api.stripe.webhook.ts', path: '/api/stripe/webhook' },
-  { file: 'routes/operator.tsx', path: '/operator' },
-  { file: 'routes/api.operator.ts', path: '/api/operator/:action' },
-  { file: 'routes/pricing.tsx', path: '/pricing' },
-  { id: 'legal-terms', file: 'routes/legal.tsx', path: '/terms' },
-  { id: 'legal-privacy', file: 'routes/legal.tsx', path: '/privacy' },
   { file: 'routes/api.help.ts', path: '/api/help' },
   { file: 'routes/api.hub.ts', path: '/api/hub' },
   { file: 'routes/api.hub.generate.ts', path: '/api/hub/generate' },
@@ -102,4 +102,5 @@ export default [
   { file: 'routes/api.models.$provider.ts', path: '/api/models/:provider' },
   { file: 'routes/api.update.ts', path: '/api/update' },
   { file: 'routes/api.web-search.ts', path: '/api/web-search' },
+  ...cloudRoutes,
 ] satisfies RouteConfig;

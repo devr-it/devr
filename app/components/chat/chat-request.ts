@@ -185,8 +185,32 @@ export function chatRequestBody(settings: ChatRequestSettings, extras: ChatReque
   };
 }
 
+/** A refusal the server explains itself (see RefusalNotice in ~/lib/edition). */
+type Notice = { title: string; summary: string; icon?: string; action?: { label: string; href: string } };
+
 /** The server's error envelope, or what stands in for it. */
-type ErrorDetails = { message: string; statusCode: number; isRetryable: boolean; code?: string };
+type ErrorDetails = { message: string; statusCode: number; isRetryable: boolean; code?: string; notice?: Notice };
+
+function readNotice(value: unknown): Notice | undefined {
+  const notice = value as Partial<Notice> | null | undefined;
+
+  if (!notice || typeof notice.title !== 'string' || typeof notice.summary !== 'string') {
+    return undefined;
+  }
+
+  const action = notice.action;
+  const validAction = action && typeof action.label === 'string' && typeof action.href === 'string';
+
+  // Only a link within this site: the server's own pages.
+  const sameSite = validAction && action.href.startsWith('/') && !action.href.startsWith('//');
+
+  return {
+    title: notice.title,
+    summary: notice.summary,
+    ...(typeof notice.icon === 'string' ? { icon: notice.icon } : {}),
+    ...(sameSite ? { action: { label: action.label, href: action.href } } : {}),
+  };
+}
 
 /** Reads the server's JSON error envelope out of an Error, falling back to its message. */
 export function readErrorDetails(error: unknown): ErrorDetails {
@@ -224,6 +248,7 @@ export function readErrorDetails(error: unknown): ErrorDetails {
     statusCode: typeof envelope.statusCode === 'number' ? envelope.statusCode : details.statusCode,
     isRetryable: typeof envelope.isRetryable === 'boolean' ? envelope.isRetryable : details.isRetryable,
     code: typeof envelope.code === 'string' ? envelope.code : undefined,
+    notice: readNotice(envelope.notice),
   };
 }
 
@@ -242,17 +267,11 @@ type FailureRule = {
  * both 402); text checks cover providers that only say it in words.
  */
 const FAILURE_RULES: FailureRule[] = [
-  // Devr Cloud without its AI or Stripe settings: nothing the person can fix; the server's message says so.
+  // A server whose platform AI isn't set up: nothing the person can fix; the server's message says so.
   { matches: ({ code }) => code === 'platform_ai_missing', kind: 'setup', title: 'AI isn’t available yet' },
 
-  // Devr Cloud: no plan or no credits left. Owners and admins can buy more; members ask them.
-  {
-    matches: ({ code }) => code === 'credits_buy',
-    kind: 'credits',
-    title: 'Out of credits',
-    action: { label: 'Buy credits', href: '/settings/billing' },
-  },
-  { matches: ({ code }) => code === 'credits_ask_owner', kind: 'credits', title: 'Out of credits' },
+  // A refusal the server explains itself, with its own title and next step.
+  { matches: ({ notice }) => Boolean(notice), kind: 'notice', title: '' },
 
   // The team's policy wants this person's own key; the server's message says where to add it.
   { matches: ({ code }) => code === 'own_key_required', kind: 'authentication', title: 'Add your AI key' },
@@ -281,9 +300,11 @@ export function describeChatError(error: unknown, providerName: string): ErrorCa
   const text = details.message.toLowerCase();
   const rule = FAILURE_RULES.find((candidate) => candidate.matches(details, text)) ?? UNSORTED;
 
+  const { notice } = details;
+
   const alert: ErrorCard & { retryable: boolean } = {
     type: 'error',
-    title: rule.title,
+    title: notice && rule.kind === 'notice' ? notice.title : rule.title,
     description: details.message,
     provider: providerName,
     errorType: rule.kind,
@@ -292,6 +313,18 @@ export function describeChatError(error: unknown, providerName: string): ErrorCa
 
   if (rule.action) {
     alert.action = rule.action;
+  }
+
+  if (notice && rule.kind === 'notice') {
+    alert.summary = notice.summary;
+
+    if (notice.icon) {
+      alert.icon = notice.icon;
+    }
+
+    if (notice.action) {
+      alert.action = notice.action;
+    }
   }
 
   return alert;

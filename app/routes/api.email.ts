@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { emailBaseUrl, emailStatus, mailContext, sendEmail } from '~/lib/.server/email';
 import { recentOutbox } from '~/lib/.server/email/outbox';
-import { getPreferences, savePreferences } from '~/lib/.server/email/preferences';
+import { EMAIL_CATEGORIES, getPreferences, savePreferences } from '~/lib/.server/email/preferences';
 import { testEmail } from '~/lib/.server/email/templates';
 import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
 import { editionName } from '~/lib/edition';
@@ -10,7 +10,7 @@ import { isAdminRole } from '~/lib/team/roles';
 /*
  * Settings → Account → Email.
  *   GET   your email preferences; admins also get how email is sent and the last 20 emails (addresses masked)
- *   POST  { intent: 'preferences', billing?, product? }  change your optional email
+ *   POST  { intent: 'preferences', <kind>?: boolean }     change your optional email (product, and the Cloud code's)
  *   POST  { intent: 'test' }                              admins: send a test email to yourself
  */
 
@@ -38,8 +38,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   return json({
     preferences,
 
-    // Billing alerts exist only in Devr Cloud; Community has nothing to turn off there.
-    billingAlerts: editionName(env) === 'cloud',
+    // The optional kinds this server sends (some exist only on a server running as Devr Cloud).
+    categories: EMAIL_CATEGORIES.filter((category) => !category.cloudOnly || editionName(env) === 'cloud').map(
+      ({ id, label, description }) => ({ id, label, description }),
+    ),
     admin: admin
       ? { status: emailStatus(env as Record<string, unknown>), recent, baseUrl: emailBaseUrl(env, request) }
       : null,
@@ -62,10 +64,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
   if (body.intent === 'preferences') {
     const preferences = await withSql(env, (sql) =>
-      savePreferences(sql, user.id, {
-        billing: typeof body.billing === 'boolean' ? body.billing : undefined,
-        product: typeof body.product === 'boolean' ? body.product : undefined,
-      }),
+      savePreferences(
+        sql,
+        user.id,
+        Object.fromEntries(
+          EMAIL_CATEGORIES.filter(({ id }) => typeof body[id] === 'boolean').map(({ id }) => [id, body[id] as boolean]),
+        ),
+      ),
     );
 
     return json({ preferences });

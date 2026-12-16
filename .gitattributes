@@ -1,4 +1,4 @@
-# Normalize all text files to LF in the repository and in checkouts.
+# Normalize all text files to LF in the repository and in working copies.
 # ESLint enforces `linebreak-style: LF` and Prettier deletes CR characters,
 # so a CRLF working tree fails `pnpm lint` on Windows.
 * text=auto eol=lf
@@ -9,7 +9,7 @@
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf
 
-# Shell scripts must stay LF even on Windows checkouts.
+# Shell scripts must stay LF even in Windows working copies.
 *.sh text eol=lf
 bash text eol=lf
 

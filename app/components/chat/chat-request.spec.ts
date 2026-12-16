@@ -219,7 +219,7 @@ describe('describeChatError', () => {
     });
   });
 
-  it('shows a Cloud server without its AI settings as a setup problem, not a server error or credits', () => {
+  it('shows a server without its platform AI settings as a setup problem, not a server error', () => {
     const missing = new Error(
       JSON.stringify({
         error: true,
@@ -237,6 +237,34 @@ describe('describeChatError', () => {
       retryable: false,
     });
     expect(describeChatError(missing, 'Anthropic')).not.toHaveProperty('action');
+  });
+
+  it('shows a refusal the server explains itself with its title, sentence, icon and same-site next step', () => {
+    const refusal = (action: { label: string; href: string }) =>
+      new Error(
+        JSON.stringify({
+          error: true,
+          statusCode: 402,
+          code: 'plan_needed',
+          isRetryable: false,
+          message: 'Choose a plan to keep building.',
+          notice: { title: 'Paused', summary: 'Your work is saved.', icon: 'i-ph:pause', action },
+        }),
+      );
+
+    expect(describeChatError(refusal({ label: 'Open', href: '/settings/account' }), 'x')).toMatchObject({
+      errorType: 'notice',
+      title: 'Paused',
+      summary: 'Your work is saved.',
+      icon: 'i-ph:pause',
+      description: 'Choose a plan to keep building.',
+      action: { label: 'Open', href: '/settings/account' },
+      retryable: false,
+    });
+
+    for (const href of ['https://elsewhere.example/', '//elsewhere.example/', 'javascript:alert(1)']) {
+      expect(describeChatError(refusal({ label: 'Open', href }), 'x')).not.toHaveProperty('action');
+    }
   });
 
   it('tells a missing own key apart from a spent budget, though both are 402', () => {

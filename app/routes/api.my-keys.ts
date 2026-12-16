@@ -67,7 +67,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     return json({ ok: false, message: 'Sign in first.' }, 401);
   }
 
-  // Devr Cloud runs on the platform's AI keys and charges credits: personal keys can't be added there.
+  // An edition that runs on the platform's AI keys only: personal keys can't be added there.
   if ((await getEdition(env)).platformKeysOnly) {
     return json({ ok: false, message: 'Devr Cloud uses its own AI. Personal keys aren’t used here.' }, 403);
   }

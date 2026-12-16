@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import type { AuditAction } from './audit';
 
 /*
@@ -133,9 +134,15 @@ export function memberPermissions(
 
 /* --------------------------------------------------------------- activity */
 
-export const ACTIVITY_KINDS = ['sign-in', 'people', 'projects', 'apps', 'workspace', 'billing'] as const;
+const CORE_KINDS = ['sign-in', 'people', 'projects', 'apps', 'workspace'] as const;
 
-export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+/** A group of audit actions; the Cloud code adds its own, named after the actions' area (`<area>.<what>`). */
+export type ActivityKind = (typeof CORE_KINDS)[number] | (typeof cloudExtension.activityKinds)[number]['id'];
+
+export const ACTIVITY_KINDS: readonly ActivityKind[] = [
+  ...CORE_KINDS,
+  ...cloudExtension.activityKinds.map((kind) => kind.id),
+];
 
 export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
   'sign-in': 'Sign-in and security',
@@ -143,8 +150,13 @@ export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
   projects: 'Projects',
   apps: 'Apps',
   workspace: 'Workspace settings',
-  billing: 'Billing',
+  ...(Object.fromEntries(cloudExtension.activityKinds.map((kind) => [kind.id, kind.label])) as Record<
+    (typeof cloudExtension.activityKinds)[number]['id'],
+    string
+  >),
 };
+
+const CLOUD_KINDS: ReadonlySet<string> = new Set(cloudExtension.activityKinds.map((kind) => kind.id));
 
 /** The group an audit action belongs to, for the Activity tab's type filter and icons. */
 export function activityKind(action: string): ActivityKind {
@@ -169,10 +181,8 @@ export function activityKind(action: string): ActivityKind {
     case 'app':
     case 'infra':
       return 'apps';
-    case 'billing':
-      return 'billing';
     default:
-      return 'workspace';
+      return CLOUD_KINDS.has(area) ? (area as ActivityKind) : 'workspace';
   }
 }
 

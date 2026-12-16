@@ -135,7 +135,7 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
     expect(stored.body_html).toMatch(/^v1\./);
   });
 
-  it('sends each dedupe key once (a webhook retry, a double click)', async () => {
+  it('sends each dedupe key once (a retried callback, a double click)', async () => {
     smtp.server = fakeSmtp();
 
     expect((await sendEmail(mail(), message('once'))).status).toBe('sent');
@@ -239,8 +239,8 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
   describe('preferences and unsubscribe', () => {
     const optional = (key: string) => ({
       recipient: { id: userId, email: address('admin'), name: 'Ada' },
-      kind: 'billing_plan_renewed',
-      category: 'billing' as const,
+      kind: 'product_news',
+      category: 'product' as const,
       dedupeKey: `${key}-${RUN}`,
       baseUrl: 'https://studio.example.com',
       render: (links: { unsubscribeUrl: string | null; preferencesUrl: string | null }) => ({
@@ -258,7 +258,7 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
 
       const stored = await row(`optional-${RUN}`);
       expect(stored.headers?.['List-Unsubscribe']).toMatch(
-        /^<https:\/\/studio\.example\.com\/email\/unsubscribe\?t=[0-9a-f-]{36}\.billing\.[\w-]+>$/,
+        /^<https:\/\/studio\.example\.com\/email\/unsubscribe\?t=[0-9a-f-]{36}\.product\.[\w-]+>$/,
       );
       expect(stored.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
 
@@ -267,16 +267,16 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
     });
 
     it('verifies only untampered tokens', async () => {
-      const token = await run((sql) => unsubscribeToken(sql, userId, 'billing'));
+      const token = await run((sql) => unsubscribeToken(sql, userId, 'product'));
 
-      expect(await run((sql) => verifyUnsubscribeToken(sql, token))).toEqual({ userId, category: 'billing' });
-      expect(await run((sql) => verifyUnsubscribeToken(sql, token.replace('.billing.', '.product.')))).toBeNull();
+      expect(await run((sql) => verifyUnsubscribeToken(sql, token))).toEqual({ userId, category: 'product' });
+      expect(await run((sql) => verifyUnsubscribeToken(sql, token.replace('.product.', '.essential.')))).toBeNull();
       expect(await run((sql) => verifyUnsubscribeToken(sql, `${token.slice(0, -2)}xx`))).toBeNull();
       expect(await run((sql) => verifyUnsubscribeToken(sql, 'nope'))).toBeNull();
     });
 
-    it('one-click unsubscribe (RFC 8058) turns billing alerts off, and later optional mail is skipped', async () => {
-      const token = await run((sql) => unsubscribeToken(sql, userId, 'billing'));
+    it('one-click unsubscribe (RFC 8058) turns product updates off, and later optional mail is skipped', async () => {
+      const token = await run((sql) => unsubscribeToken(sql, userId, 'product'));
       const context = { cloudflare: { env } };
 
       // Opening the link only asks; it changes nothing (mail scanners open links).
@@ -285,8 +285,8 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
         context,
         params: {},
       } as never);
-      expect(page).toMatchObject({ label: 'Billing alerts' });
-      expect((await run((sql) => getPreferences(sql, userId))).billing).toBe(true);
+      expect(page).toMatchObject({ label: 'Product updates' });
+      expect((await run((sql) => getPreferences(sql, userId))).product).toBe(true);
 
       const response = await unsubscribeAction({
         request: new Request(`https://studio.example.com/email/unsubscribe?t=${encodeURIComponent(token)}`, {
@@ -297,8 +297,8 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
         context,
         params: {},
       } as never);
-      expect(response).toMatchObject({ done: true, label: 'Billing alerts' });
-      expect(await run((sql) => getPreferences(sql, userId))).toEqual({ billing: false, product: true });
+      expect(response).toMatchObject({ done: true, label: 'Product updates' });
+      expect(await run((sql) => getPreferences(sql, userId))).toMatchObject({ product: false });
 
       smtp.server = fakeSmtp();
       expect((await notifyPerson(mail(), optional('after-unsubscribe'))).status).toBe('opted_out');
@@ -310,17 +310,17 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
           await notifyPerson(mail(), {
             ...optional('essential'),
             category: 'essential',
-            kind: 'billing_payment_failed',
+            kind: 'password_changed',
           })
         ).status,
       ).toBe('sent');
 
-      await run((sql) => savePreferences(sql, userId, { billing: true }));
+      await run((sql) => savePreferences(sql, userId, { product: true }));
     });
 
     it('refuses a forged unsubscribe', async () => {
       const response = await unsubscribeAction({
-        request: new Request(`https://studio.example.com/email/unsubscribe?t=${userId}.billing.forged`, {
+        request: new Request(`https://studio.example.com/email/unsubscribe?t=${userId}.product.forged`, {
           method: 'POST',
           body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
         }),
@@ -329,7 +329,7 @@ describe.skipIf(!url)('email outbox (Postgres)', () => {
       } as never);
 
       expect((response as { init?: { status?: number } }).init?.status).toBe(400);
-      expect((await run((sql) => getPreferences(sql, userId))).billing).toBe(true);
+      expect((await run((sql) => getPreferences(sql, userId))).product).toBe(true);
     });
   });
 });

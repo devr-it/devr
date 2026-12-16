@@ -126,12 +126,12 @@ function redactConfig(config: MCPServerConfig): MCPServerConfig {
 /** The hosted browser connector's server id. */
 const HOSTED_BROWSER = 'browser-use-cloud';
 
-const BROWSER_USE_BILLING = 'https://cloud.browser-use.com/billing';
+const BROWSER_USE_FUNDS_URL = 'https://cloud.browser-use.com/billing';
 
 /** What the model sees when the hosted browser account has no funds left. */
 const BROWSER_USE_OUT_OF_FUNDS = {
   isError: true,
-  error: `Browser Use has insufficient balance to start a new task. Add funds at ${BROWSER_USE_BILLING} before retrying.`,
+  error: `Browser Use has insufficient balance to start a new task. Add funds at ${BROWSER_USE_FUNDS_URL} before retrying.`,
 };
 
 /* ---------- service ---------- */

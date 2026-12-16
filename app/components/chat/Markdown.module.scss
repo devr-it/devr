@@ -22,7 +22,7 @@ $chip-ink: var(--devr-elements-messages-inlineCode-text);
 
 // Tables keep a light, fixed palette.
 $cell-rule: #dfe2e5;
-$stripe: #f6f8fa;
+$zebra: #f6f8fa;
 
 // Space after every child but the last.
 @mixin gap-after-children($gap) {
@@ -202,7 +202,7 @@ $stripe: #f6f8fa;
 
     // Zebra striping.
     tr:nth-child(even) {
-      background-color: $stripe;
+      background-color: $zebra;
     }
   }
 }

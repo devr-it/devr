@@ -97,7 +97,7 @@ describe('remix: what is copied', () => {
     expect(filesFromMessages(messages)).toEqual({ 'src/a.ts': { type: 'file', content: 'export const a = 2;\n' } });
   });
 
-  it('opens the copy with a credit to the original and its code as one build step', async () => {
+  it('opens the copy naming the original and its code as one build step', async () => {
     const { files } = selectRemixFiles(snapshot);
     const messages = await buildRemixMessages(files, { appName: 'Room "booking"', author: 'Mona', slug: 'rooms' });
     const texts = messages.map((message) => getMessageText(message as never));

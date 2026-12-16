@@ -12,7 +12,7 @@ import { shareMeta } from '~/lib/team/share-meta';
  * /remix/<slug>: the public page of an app its owner made remixable. It shows
  * the app, who made it and a "Remix in Devr" button that copies the app's
  * code (never its data or secrets) into a new project for whoever is signed
- * in to this Studio, crediting the original.
+ * in to this Studio, naming the original.
  */
 
 export async function loader({ request, params, context }: LoaderFunctionArgs) {
@@ -135,7 +135,7 @@ export default function RemixPage() {
               never copied.
             </li>
             <li className="flex items-start gap-2">
-              <span className="i-ph:user-circle mt-0.5 shrink-0" aria-hidden="true" /> The original is credited in your
+              <span className="i-ph:user-circle mt-0.5 shrink-0" aria-hidden="true" /> The original is named in your
               copy.
             </li>
           </ul>

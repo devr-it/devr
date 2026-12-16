@@ -32,3 +32,26 @@ export function getEdition(env: unknown): Promise<Edition> {
 
   return cloud;
 }
+
+let warned = false;
+
+/**
+ * Once per server process, on the first request (a Worker only sees its
+ * environment then): the edition logs, by name only, what the server is
+ * missing. Community has nothing to check and loads nothing.
+ */
+export function warnIfEditionMisconfigured(env: unknown): void {
+  if (warned) {
+    return;
+  }
+
+  warned = true;
+
+  if (editionName(env) !== 'cloud') {
+    return;
+  }
+
+  getEdition(env)
+    .then((edition) => edition.warnIfMisconfigured(env as Record<string, unknown>))
+    .catch(() => undefined);
+}

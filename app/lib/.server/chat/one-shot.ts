@@ -67,7 +67,7 @@ interface OneShotSetup {
 
 /*
  * Where a one-shot call stands once cleared:
- *   refused      keys, limits or credits said no; answer with `response` as is
+ *   refused      keys, limits or allowance said no; answer with `response` as is
  *   unavailable  routing ended on a service this build does not know
  *   ready        `ask` runs the model, records usage on success and throws on failure
  */

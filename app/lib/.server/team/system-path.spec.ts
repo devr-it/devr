@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -6,13 +6,19 @@ import { SYSTEM_REASONS } from './tenant';
 
 /*
  * The system path (across organizations) is used in few, listed places
- * (docs/organizations.md, "Where the system path is used"). This reads the
+ * (docs/organizations.md, "Where the system path is used", and for the Cloud
+ * code app/cloud/docs/organizations.md). This reads the
  * source: every use names one of SYSTEM_REASONS, and every place that uses it,
  * with its reason, is listed in the doc. Adding one without the doc fails here.
  */
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const doc = readFileSync(join(root, 'docs/organizations.md'), 'utf8');
+const cloudDoc = join(root, 'app/cloud/docs/organizations.md');
+
+// The Cloud code documents its own uses next to it; the public tree has only the shared doc.
+const doc = [join(root, 'docs/organizations.md'), ...(existsSync(cloudDoc) ? [cloudDoc] : [])]
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
 
 const SOURCE_DIRS = ['app', 'workers', 'apphost', 'worker'];
 const SKIP = /(\.spec\.|\.test\.|test-helper|node_modules)/;

@@ -5,7 +5,7 @@ import { CATEGORY_LABELS, unsubscribeWithToken, verifyUnsubscribeToken } from '~
 import { getTeamEnv, isTeamModeConfigured, withSystem } from '~/lib/.server/team/sql';
 
 /*
- * One-click unsubscribe from optional email (billing alerts, product updates).
+ * One-click unsubscribe from optional email (product updates, and the Cloud code's own kinds).
  * Opening the link shows a button (so link scanners in mail clients don't
  * unsubscribe anyone); mail providers' one-click POST (RFC 8058,
  * "List-Unsubscribe=One-Click") unsubscribes directly. The token is signed

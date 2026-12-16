@@ -12,7 +12,7 @@ import { createScopedLogger } from '~/utils/logger';
 /*
  * Next-step chips under a finished reply. A small fast model proposes a few
  * follow-ups; when anything goes wrong the composer simply shows none.
- * A refusal over keys, limits or credits comes back as its 402.
+ * A refusal over keys, limits or allowance comes back as its 402.
  */
 
 const log = createScopedLogger('next-steps');

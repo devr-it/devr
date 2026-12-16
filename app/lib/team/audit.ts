@@ -1,6 +1,8 @@
-/* Audit actions and their labels; shared by the server and the Team page. */
+import { cloudExtension } from '@devr/cloud/extension';
 
-export type AuditAction =
+/* Audit actions and their labels; shared by the server and the Team page. The Cloud code adds its own. */
+
+type CoreAuditAction =
   | 'login.success'
   | 'login.oauth'
   | 'login.failure'
@@ -54,13 +56,11 @@ export type AuditAction =
   | 'app.listing'
   | 'app.share'
   | 'app.unshare'
-  | 'app.remix'
-  | 'billing.grant'
-  | 'billing.adjust'
-  | 'billing.refund'
-  | 'billing.note';
+  | 'app.remix';
 
-export const AUDIT_LABELS: Record<AuditAction, string> = {
+export type AuditAction = CoreAuditAction | keyof typeof cloudExtension.auditLabels;
+
+const CORE_LABELS: Record<CoreAuditAction, string> = {
   'login.success': 'Signed in',
   'login.oauth': 'Signed in with Google or GitHub',
   'login.failure': 'Failed sign-in',
@@ -115,8 +115,6 @@ export const AUDIT_LABELS: Record<AuditAction, string> = {
   'app.share': 'Shared a link to an app',
   'app.unshare': 'Stopped sharing an app link',
   'app.remix': 'Remixed an app',
-  'billing.grant': 'Granted credits',
-  'billing.adjust': 'Removed credits',
-  'billing.refund': 'Refunded a payment',
-  'billing.note': 'Added a billing note',
 };
+
+export const AUDIT_LABELS: Record<AuditAction, string> = { ...CORE_LABELS, ...cloudExtension.auditLabels };

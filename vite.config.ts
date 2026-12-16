@@ -270,6 +270,7 @@ export default defineConfig(({ mode }) => {
       !isTest && cloudflarePlugin.cloudflare({ viteEnvironment: { name: 'ssr' } }),
       !isTest && reactRouterDev.reactRouter(),
       unoPlugin(),
+      cloudBuild.cloudPublicFiles(),
       chrome129Notice(),
       mode === 'production' && cssModules.optimizeCssModules({ apply: 'build' }),
     ],

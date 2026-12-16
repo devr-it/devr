@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { cloudExtension } from '@devr/cloud/extension';
 
 /*
  * Which organization a piece of server work belongs to (docs/organizations.md).
@@ -13,32 +14,35 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * A request starts with no scope. The team gate resolves the signed-in person
  * (a system lookup by session token) and the rest of the request runs in that
  * person's organization. Work that must cross organizations (sign-in before the
- * person is known, Stripe webhooks, the email outbox, the operator dashboard,
- * signup itself) asks for the system scope by name; each name is listed in
- * SYSTEM_REASONS and in docs/organizations.md, and a test keeps the two in step.
+ * person is known, the email outbox, signup itself, and the Cloud code's own
+ * cross-organization work) asks for the system scope by name; each name is
+ * listed in SYSTEM_REASONS and in docs/organizations.md (the Cloud code's in
+ * app/cloud/docs/organizations.md), and a test keeps them in step.
  */
 
 export type TenantScope = { kind: 'org'; orgId: string } | { kind: 'system'; reason: SystemReason } | { kind: 'none' };
 
-/** Every reason the system scope may be used for. Adding one means adding it to docs/organizations.md. */
-export const SYSTEM_REASONS = {
+const CORE_REASONS = {
   'auth.session': 'Resolve the signed-in person (and their organization) from the session cookie.',
   'auth.login': 'Sign in with email and password, throttling and the login audit (person not known yet).',
   'auth.invite': 'Read and accept a team invite (the invite names the organization).',
   'auth.reset': 'Password reset links and "Forgot password?" requests (person not signed in).',
   'auth.oauth': 'Continue with Google / GitHub: match the provider account to a person.',
   'auth.setup': 'First-run setup: is there an owner yet, create the first owner.',
-  'auth.signup': 'Devr Cloud signup: create the person and their new organization, email verification.',
   'email.outbox': 'Deliver queued email for every organization; the unsubscribe signing key.',
   'email.unsubscribe': 'One-click unsubscribe links (signed, person not signed in).',
-  'billing.webhook': 'Stripe webhooks: find the organization from the Stripe customer or metadata.',
-  'operator.dashboard': 'Devr Cloud operators: list and manage organizations (operators only).',
   'apps.lookup': 'Find a published app (and its organization) by slug, share link or remix page.',
   'errors.log': 'Save server errors to the log of the organization the request belonged to.',
   migrations: 'Schema changes and the organization backfill at startup.',
 } as const;
 
-export type SystemReason = keyof typeof SYSTEM_REASONS;
+export type SystemReason = keyof typeof CORE_REASONS | keyof typeof cloudExtension.systemReasons;
+
+/** Every reason the system scope may be used for. Adding one means adding it to docs/organizations.md. */
+export const SYSTEM_REASONS: Readonly<Record<SystemReason, string>> = {
+  ...CORE_REASONS,
+  ...cloudExtension.systemReasons,
+};
 
 /** The organization every row that existed before organizations belongs to (also Community's only one). */
 export const DEFAULT_ORG_ID = 'default';

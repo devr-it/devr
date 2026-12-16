@@ -78,7 +78,7 @@ const SKILL_ICONS = [
   'i-ph:device-mobile',
   'i-ph:database',
   'i-ph:plugs-connected',
-  'i-ph:credit-card',
+  'i-ph:wallet',
   'i-ph:envelope',
   'i-ph:map-pin',
   'i-ph:robot',

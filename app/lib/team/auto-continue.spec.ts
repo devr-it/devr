@@ -6,7 +6,7 @@ import { MEMORY_FILE } from '~/lib/team/project-memory';
 
 const shopPlan: loop.AgentPlan = {
   goal: 'An online flower shop',
-  steps: ['Catalogue', 'Checkout'],
+  steps: ['Catalogue', 'Order form'],
   criteria: [{ id: 'order', description: 'A bouquet can be ordered' }],
   requiresPreview: Boolean('yes'),
 };

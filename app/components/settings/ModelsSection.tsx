@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { useStore } from '@nanostores/react';
 import jsCookie from 'js-cookie';
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
@@ -464,13 +465,13 @@ export default function ModelsSection() {
     toast.success(`${providerLabel(providerName)} key ${key ? 'saved' : 'removed'}`);
   };
 
-  // Devr Cloud: builds run on Devr's AI and are paid in credits; personal keys are not used.
+  // An edition that runs builds on the platform's AI: personal keys are not used.
   if (cloudEdition) {
     return (
       <>
         <SectionHeader
           title="Models"
-          description="Devr picks the right model for each step. AI use is paid from your organization’s credits (Settings → Billing)."
+          description={cloudExtension.copy.modelsIncluded ?? 'Devr picks the right model for each step.'}
         />
         {teamDefaults && teamDefaults.providers.length > 0 ? (
           <TeamModels providers={teamDefaults.providers} defaultModel={teamDefaults.defaultModel} />

@@ -28,7 +28,7 @@ export function useStudioUser(): StudioUserSummary | null {
   return data?.studioUser ?? null;
 }
 
-/** True on a Devr Cloud server (billing and credits); false in Community. */
+/** True on a server running as Devr Cloud; false in Community. */
 export function useCloudEdition(): boolean {
   const data = useRouteLoaderData('root') as { edition?: string } | undefined;
   return data?.edition === 'cloud';

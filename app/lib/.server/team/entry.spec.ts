@@ -213,40 +213,4 @@ describe('team gate', () => {
   it('does nothing when team mode is off', async () => {
     expect(await teamGate(html('/'), {})).toEqual({ user: null });
   });
-
-  it('shows pricing, terms and privacy to everyone', async () => {
-    for (const path of ['/pricing', '/terms', '/privacy']) {
-      expect(await teamGate(html(path), env)).toEqual({ user: null });
-    }
-  });
-
-  it('lets exactly Stripe’s webhook POST through without a session or our Origin', async () => {
-    const stripe = new Request('https://studio.example/api/stripe/webhook', {
-      method: 'POST',
-      headers: { Origin: 'https://evil.example', 'Stripe-Signature': 't=1,v1=x' },
-      body: '{}',
-    });
-
-    expect(await teamGate(stripe, env)).toEqual({ user: null });
-    expect(calls.status).toBe(0);
-
-    // Anything else on or near that path still needs a session, and other paths still get the Origin check.
-    const read = await teamGate(new Request('https://studio.example/api/stripe/webhook'), env);
-    expect('response' in read && read.response.status).toBe(401);
-
-    const near = await teamGate(new Request('https://studio.example/api/stripe/webhook/x', { method: 'POST' }), env);
-    expect('response' in near && near.response.status).toBe(401);
-
-    const data = await teamGate(new Request('https://studio.example/api/stripe/webhook.data', { method: 'POST' }), env);
-    expect('response' in data && data.response.status).toBe(401);
-
-    const foreign = await teamGate(
-      new Request('https://studio.example/api/billing/checkout', {
-        method: 'POST',
-        headers: { Origin: 'https://evil.example', Cookie: 'devr_team_session=session' },
-      }),
-      env,
-    );
-    expect('response' in foreign && foreign.response.status).toBe(403);
-  });
 });

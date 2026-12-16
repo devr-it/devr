@@ -1,20 +1,30 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { describe, expect, it } from 'vitest';
 import { isAdminSection, resolveSection, SETTINGS_SECTIONS, visibleSections } from './sections';
 
+const cloudIds = new Set<string>(cloudExtension.settingsSections.map(({ id }) => id));
+
 describe('settings sections', () => {
-  it('lists Account, Appearance, Models, Connectors, Where your apps go, Usage, Billing, Build speed, Data and Help', () => {
-    expect(SETTINGS_SECTIONS.map(({ id }) => id)).toEqual([
+  it('lists Account, Appearance, Models, Connectors, Where your apps go, Usage, Build speed, Data and Help', () => {
+    expect(SETTINGS_SECTIONS.map(({ id }) => id).filter((id) => !cloudIds.has(id))).toEqual([
       'account',
       'appearance',
       'models',
       'connectors',
       'hosting',
       'usage',
-      'billing',
       'speed',
       'data',
       'help',
     ]);
+  });
+
+  it('places each section the Cloud code adds right after the one it names', () => {
+    const ids = SETTINGS_SECTIONS.map(({ id }) => id);
+
+    for (const section of cloudExtension.settingsSections) {
+      expect(ids.indexOf(section.id)).toBe(ids.indexOf(section.after) + 1);
+    }
   });
 
   it('shows Help to everyone', () => {
@@ -42,14 +52,6 @@ describe('settings sections', () => {
     expect(isAdminSection('speed')).toBe(true);
     expect(visibleSections(false).map(({ id }) => id)).not.toContain('speed');
     expect(visibleSections(true).map(({ id }) => id)).toContain('speed');
-  });
-
-  it('shows Billing only in Devr Cloud, to everyone in the organization', () => {
-    expect(visibleSections(true, true).map(({ id }) => id)).not.toContain('billing');
-    expect(visibleSections(true, true, true).map(({ id }) => id)).toContain('billing');
-    expect(visibleSections(false, true, true).map(({ id }) => id)).toContain('billing');
-    expect(visibleSections(false, false, true).map(({ id }) => id)).not.toContain('billing');
-    expect(resolveSection('credits')).toBe('billing');
   });
 
   it('resolves section names and old tab names', () => {

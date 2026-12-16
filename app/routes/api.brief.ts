@@ -10,7 +10,7 @@ import { createScopedLogger } from '~/utils/logger';
  * Turns the first, rough request of a new project into a product brief
  * (screens, data, roles, flows, checks). Without one the build still goes
  * ahead, so every failure answers `brief: null`; a refusal over keys, limits
- * or credits keeps its 402 so the page can say why.
+ * or the edition's allowance keeps its 402 so the page can say why.
  */
 
 const log = createScopedLogger('brief');

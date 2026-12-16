@@ -1,5 +1,6 @@
 import * as aiSdk from 'ai';
 import * as toolInput from '~/lib/.server/llm/project-tool-input';
+import type { RefusalNotice } from '~/lib/edition';
 import * as logging from '~/utils/logger';
 
 /*
@@ -24,6 +25,9 @@ export type ApiErrorBody = {
 
   /** Stable machine-readable kind, so the browser can tell, say, a missing key from a spent budget. */
   readonly code: string;
+
+  /** A refusal the edition explains itself: the chat shows this title, sentence and next step. */
+  readonly notice?: RefusalNotice;
 };
 
 interface ApiErrorInit {
@@ -32,6 +36,7 @@ interface ApiErrorInit {
   isRetryable?: boolean;
   provider?: string;
   cause?: unknown;
+  notice?: RefusalNotice;
 }
 
 /** A failure that carries its own HTTP status. Anything else a route throws is answered with a 500. */
@@ -41,6 +46,7 @@ export class ApiError extends Error {
   declare readonly code: string;
   declare readonly isRetryable: boolean;
   declare readonly provider?: string;
+  declare readonly notice?: RefusalNotice;
 
   constructor(message: string, init: ApiErrorInit = {}) {
     super(message, 'cause' in init && init.cause !== undefined ? { cause: init.cause } : undefined);
@@ -51,13 +57,14 @@ export class ApiError extends Error {
       code: init.code ?? 'internal_error',
       isRetryable: init.isRetryable ?? status >= 500,
       provider: init.provider,
+      ...(init.notice ? { notice: init.notice } : {}),
     });
   }
 
   /** The JSON the browser receives for this failure. */
   get body(): Readonly<ApiErrorBody> {
-    const { message, status: statusCode, isRetryable, provider = 'unknown', code } = this;
-    return { error: true, message, statusCode, isRetryable, provider, code };
+    const { message, status: statusCode, isRetryable, provider = 'unknown', code, notice } = this;
+    return { error: true, message, statusCode, isRetryable, provider, code, ...(notice ? { notice } : {}) };
   }
 }
 

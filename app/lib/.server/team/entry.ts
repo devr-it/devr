@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { isAdminRole } from '~/lib/team/roles';
 
 /*
@@ -16,24 +17,26 @@ export const SETUP_PATH = '/setup';
 export const LANDING_PATH = '/welcome';
 export const SETUP_LATER_COOKIE = 'devr_setup_later';
 
-/** Pages anyone can open without an account. */
-export const PUBLIC_PAGES = new Set([
+/** Pages anyone can open without an account (with the Cloud code: its public pages too). */
+export const PUBLIC_PAGES = new Set<string>([
   '/login',
-  '/signup',
   '/forgot',
   '/email/unsubscribe',
   LANDING_PATH,
   SETUP_PATH,
-  '/pricing',
-  '/terms',
-  '/privacy',
+  ...cloudExtension.publicPages,
 ]);
 
 /**
  * Public pages under a path: an app's remix page and share links (each checks its own access), and
  * "Continue with Google / GitHub" (/auth/:provider and its callback, which sign people in).
  */
-export const PUBLIC_PAGE_PREFIXES = ['/remix/', '/share/', '/auth/', '/verify-email/'];
+export const PUBLIC_PAGE_PREFIXES: readonly string[] = [
+  '/remix/',
+  '/share/',
+  '/auth/',
+  ...cloudExtension.publicPagePrefixes,
+];
 
 export function isPublicPage(pathname: string): boolean {
   return PUBLIC_PAGES.has(pathname) || PUBLIC_PAGE_PREFIXES.some((prefix) => pathname.startsWith(prefix));

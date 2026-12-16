@@ -3,7 +3,7 @@
 Every row of customer data in Devr belongs to exactly one **organization**. People see and change only their own organization's data. Postgres enforces this with row-level security on every table, so a forgotten `where` clause cannot leak another organization's rows.
 
 - **Community** has one organization, `default`. First-run setup (`/setup`) creates its owner, and invitations add people. Nothing changes for an existing Community server.
-- **Devr Cloud** (`DEVR_EDITION=cloud`) lets anyone sign up at `/signup`. Each signup creates a **new organization** that the person owns. Invitations still add people to the inviter's organization. Billing (plan, credits, Stripe customer) is per organization. See [sign-in.md](sign-in.md#devr-cloud-signup).
+- **Devr Cloud** (`DEVR_EDITION=cloud`, the hosted service) lets anyone sign up, and each signup creates a **new organization** that the person owns. Invitations still add people to the inviter's organization. Its own code and notes are not part of this repository.
 
 ## The model
 
@@ -56,11 +56,8 @@ The system path sets `devr.system = 'on'`. Every use names a reason from `SYSTEM
 | `app/lib/.server/team/oauth-signin.ts` | `auth.oauth` | Continue with Google / GitHub: matches the provider account to a person, joins an invitation, or (Cloud signup) creates the organization. |
 | `app/routes/auth.$provider.ts` | `auth.oauth` | The signing key for the OAuth flow cookie. |
 | `app/routes/auth.$provider.callback.tsx` | `auth.oauth` | The OAuth throttle and the flow cookie's signing key. |
-| `app/cloud/.server/signup.ts` | `auth.signup` | Cloud signup: creates the person and their organization, and redeems verification links. |
 | `app/lib/.server/email/index.ts` | `email.outbox` | Delivers queued email for every organization. |
 | `app/routes/email.unsubscribe.tsx` | `email.unsubscribe` | One-click unsubscribe links (signed; the person isn't signed in). |
-| `app/cloud/.server/edition.ts` | `billing.webhook` | Stripe webhooks: finds the organization from the Stripe customer or the checkout's metadata. |
-| `app/cloud/.server/operator/routes.ts` | `operator.dashboard` | The operator dashboard lists organizations and works across them. Operators only (`OPERATOR_EMAILS`). |
 | `app/lib/.server/team/sharing.ts` | `apps.lookup` | Finds a published app's organization by slug or share link (remix page, share page, share card). The app is then read in its own organization. |
 | `app/lib/.server/team/error-log.ts` | `errors.log` | Saves buffered server errors, each to its own organization's log. |
 | `app/lib/.server/team/sql.ts` | `migrations` | Schema changes and the backfill at startup, on the table owner's connection. |
@@ -110,9 +107,6 @@ Outside the Studio, with the same database settings:
 | `email_outbox` | Queued and sent email. | dedupe key **per organization** (was global) |
 | `email_preferences` | Per-person email choices. | |
 | `email_verifications` | Cloud signup: email verification links (hashed). | token hash across Devr |
-| `billing_accounts` | Cloud: plan and Stripe customer. | **Stripe customer and subscription ids across Devr** |
-| `credit_ledger` | Cloud: credits (append-only). | Stripe event ids across Devr |
-| `billing_notes` | Cloud: operator notes. | |
 
 ### Global tables (no organization's data; system path only)
 
@@ -122,7 +116,6 @@ Outside the Studio, with the same database settings:
 | `team_reset_requests` | "Forgot password?" and signup attempts by email and IP. Signup rows use the key `signup:<email>`. |
 | `email_settings` | The key that signs unsubscribe links. Readable by every request, written at startup. |
 | `devr_workers` | Worker heartbeats ("is the worker running"). Readable by every request. |
-| `stripe_events` | Cloud: Stripe events already handled. |
 
 ## The migration
 
@@ -139,16 +132,6 @@ Each step checks the catalog first, so a second run changes nothing and takes no
 The first deploy takes short `ACCESS EXCLUSIVE` locks while it alters each table. It also builds the `org_id` indexes and the new unique indexes (`team_projects`, `team_library`, `email_outbox`) inside the transaction, not `CONCURRENTLY`. On a large `team_project_snapshots`, `app_records` or `ai_usage` table this can take some seconds, and requests wait for it. Plan the first deploy for a quiet moment.
 
 **Order of the deploy:** the Studio migrates. The app host and the worker check at startup whether `devr_tenant` exists, and use it from then on. Restart (redeploy) them after the Studio's first start on the new version. Until then they keep working on their login role without RLS, as before.
-
-## Signup and organizations (Devr Cloud)
-
-- `/signup` offers Continue with Google, Continue with GitHub, or name + email + password. Community answers 404 for `/signup`, `/verify-email/...` and `/api/signup/resend`.
-- An email signup creates the person and the organization, signs them in, and emails a verification link. The link works for 24 hours and only once, and only its SHA-256 hash is stored. Until the person opens it, a banner offers **Send a new link** (at most 5 an hour), and building is refused (`email_unverified`).
-- Google and GitHub signups start verified, because the provider verified the email.
-- An email that already has an account is never given a second one. The form says "Sign in instead", and a provider signup signs that person in.
-- Signup attempts are limited per IP address (5 an hour) and per email (3 an hour). They count in `team_reset_requests`.
-- A pending invitation still joins the inviter's organization when it is opened through its link, including with Google / GitHub. Choosing *Sign up* instead creates the person's own organization.
-- A new organization has no plan, so AI is paused until the owner chooses one (Settings → Billing). Usage, credits, invoices and the Stripe customer are all per organization.
 
 ## Tests
 

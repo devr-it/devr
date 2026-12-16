@@ -9,9 +9,9 @@ import { ChatDescription as ChatTitle } from '~/lib/persistence/ChatDescription.
 import { chatStore as chatState } from '~/lib/stores/chat';
 import { classNames as cx } from '~/utils/classNames';
 
-// Devr Cloud only: the organization's credit balance. The Community tree has no Cloud code and shows nothing.
-const CreditChip = lazy(() =>
-  import('@devr/cloud/ui').then((module) => ({ default: module.CreditChip ?? (() => null) })),
+// Devr Cloud only: its badge in the top bar. The Community tree has no Cloud code and shows nothing.
+const CloudBadge = lazy(() =>
+  import('@devr/cloud/ui').then((module) => ({ default: module.HeaderBadge ?? (() => null) })),
 );
 
 const ActionButtons = lazy(async () => ({
@@ -29,7 +29,7 @@ export function Header() {
   const railUser = useStudioUser();
   const cloud = useCloudEdition();
   const transcript = useStore(transcriptLoader);
-  const showCredits = Boolean(cloud && railUser);
+  const showBadge = Boolean(cloud && railUser);
   const actionsReady = Boolean(transcript.component || transcript.failed);
 
   return (
@@ -81,7 +81,7 @@ export function Header() {
               <ClientOnly>{() => <ChatTitle />}</ClientOnly>
             </span>
           )}
-          {showCredits ? <OnClient>{() => <CreditChip />}</OnClient> : null}
+          {showBadge ? <OnClient>{() => <CloudBadge />}</OnClient> : null}
           {actionsReady ? <OnClient>{() => <ActionButtons chatStarted />}</OnClient> : null}
           <AccountMenuSlot className="ml-2" />
         </>
@@ -89,7 +89,7 @@ export function Header() {
 
       {started ? null : (
         <div className="ml-auto flex items-center gap-2">
-          {showCredits ? <OnClient>{() => <CreditChip />}</OnClient> : null}
+          {showBadge ? <OnClient>{() => <CloudBadge />}</OnClient> : null}
           <AccountMenuSlot />
         </div>
       )}

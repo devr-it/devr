@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import type { Sql } from './sql';
 import { DEFAULT_ORG_ID } from './tenant';
 
@@ -13,7 +14,7 @@ import { DEFAULT_ORG_ID } from './tenant';
  *   the audited system path (`devr.system = 'on'`). New rows take org_id from
  *   `devr.org_id` by default, so a write with no organization fails.
  * - GLOBAL_TABLES hold no organization's data (sign-in throttling, the email
- *   signing key, Stripe event ids, worker heartbeats). They also have forced
+ *   signing key, worker heartbeats, the Cloud code's own). They also have forced
  *   row-level security, with a policy that only the system path passes.
  *
  * test/organizations.pg.spec.ts checks every table in the database against
@@ -85,9 +86,9 @@ export const TENANT_TABLES: readonly TenantTable[] = [
   { name: 'email_outbox', key: 'org_id', what: 'Queued and sent email.' },
   { name: 'email_preferences', key: 'org_id', what: 'Per-person email choices.' },
   { name: 'email_verifications', key: 'org_id', what: 'Devr Cloud signup: email verification links.' },
-  { name: 'billing_accounts', key: 'org_id', what: 'Devr Cloud: plan and Stripe customer.' },
-  { name: 'credit_ledger', key: 'org_id', what: 'Devr Cloud: credits (append-only).' },
-  { name: 'billing_notes', key: 'org_id', what: 'Devr Cloud: operator notes on ledger rows.' },
+
+  // The Cloud code's own tables (none in the Community tree).
+  ...cloudExtension.tenantTables,
 ];
 
 export const GLOBAL_TABLES: readonly { name: string; what: string; readable?: true }[] = [
@@ -103,7 +104,7 @@ export const GLOBAL_TABLES: readonly { name: string; what: string; readable?: tr
     what: 'Background worker heartbeats (read by any request: "is the worker running").',
     readable: true,
   },
-  { name: 'stripe_events', what: 'Devr Cloud: Stripe event ids already handled.' },
+  ...cloudExtension.globalTables,
 ];
 
 /** The role every Studio connection switches to, so row-level security applies even to a superuser login. */
@@ -194,7 +195,7 @@ export async function ensureOrganizations(tx: Sql): Promise<void> {
       created_at timestamptz not null default now()
     )`;
 
-  // Everything that existed before organizations belongs to this one; billing rows already use its id.
+  // Everything that existed before organizations belongs to this one; the Cloud code's rows already use its id.
   await tx`
     insert into organizations (id, slug, name, owner_id)
     select ${DEFAULT_ORG_ID}, ${DEFAULT_ORG_ID},
@@ -288,7 +289,7 @@ async function perOrganizationConstraints(tx: Sql): Promise<void> {
 /**
  * Adds org_id, indexes and forced row-level security to every listed table that
  * exists, creates the Studio's database role and grants it the tables.
- * Tables created later (Devr Cloud's billing tables) call it again for themselves.
+ * Tables created later (the Cloud code's own) call it again for themselves.
  */
 export async function applyTenancy(tx: Sql, only?: readonly string[]): Promise<void> {
   await tx.unsafe(APPLY_FUNCTION);

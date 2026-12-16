@@ -13,7 +13,7 @@ import { createScopedLogger } from '~/utils/logger';
  * Design System Studio: turns uploaded brand material (ZIP, PDF, images, CSS,
  * Tailwind configs, token JSON, Markdown guidelines) and a conversation into a
  * Hub draft. Nothing is saved here; the Studio page saves through
- * /api/hub like the editor does. Keys, spending limits, credits and usage
+ * /api/hub like the editor does. Keys, spending limits, allowance and usage
  * follow the chat's rules (ai-access.ts), checked before any file is read or
  * site fetched.
  */
@@ -525,7 +525,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     return refuse('No AI provider is available.', 400);
   }
 
-  // Keys, limits and credits are settled before any upload is read or site fetched.
+  // Keys, limits and allowance are settled before any upload is read or site fetched.
   const line = await openOneShot({
     request,
     teamEnv: env,

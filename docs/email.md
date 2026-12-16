@@ -1,6 +1,6 @@
 # Email
 
-Devr sends a few emails: team invites, a welcome, "Forgot password?" links, security notices (password changed, access removed, role changed), app invites, and on Devr Cloud the billing notices. Email is optional. Without it every flow still works, and admins copy links by hand.
+Devr sends a few emails: team invites, a welcome, "Forgot password?" links, security notices (password changed, access removed, role changed) and app invites. Email is optional. Without it every flow still works, and admins copy links by hand.
 
 ## How it sends
 
@@ -8,9 +8,9 @@ Devr sends a few emails: team invites, a welcome, "Forgot password?" links, secu
 - Otherwise **Resend**, when `RESEND_API_KEY` is set (as a server variable or saved in Settings).
 - Otherwise **not configured**: logged once, nothing fails.
 
-Every email goes through an outbox table (`email_outbox`). Devr tries to send at once, after answering the request. A failure is retried later (after 1, 5, 30, 120 and 360 minutes, six tries in all). Each email has a dedupe key, so a retried webhook or a double click sends it once. Bodies wait sealed with `TEAM_SECRET_KEY`, and they are wiped once the email is sent or given up on.
+Every email goes through an outbox table (`email_outbox`). Devr tries to send at once, after answering the request. A failure is retried later (after 1, 5, 30, 120 and 360 minutes, six tries in all). Each email has a dedupe key, so a retried callback or a double click sends it once. Bodies wait sealed with `TEAM_SECRET_KEY`, and they are wiped once the email is sent or given up on.
 
-Admins see the transport, the sender and the last 20 emails (addresses masked) in **Settings → Account → Sending email**, with a "Send a test email to me" button. On Devr Cloud, operators see the same, plus failures, on `/operator`. `/api/health` and `scripts/cloud-readiness.mjs` report `email: true/false`.
+Admins see the transport, the sender and the last 20 emails (addresses masked) in **Settings → Account → Sending email**, with a "Send a test email to me" button. `/api/health` reports `email: true/false`.
 
 ## Google Workspace: sending as noreply@devr.it
 
@@ -49,11 +49,8 @@ Without these, mail lands in spam or gets rejected. Add them where devr.it's DNS
 | Email | To | Can be turned off |
 | --- | --- | --- |
 | Team invite, welcome, password reset, password changed, access removed, role changed, app invite | The person | No (essential) |
-| Plan started or renewed, plan ending or canceled, credit pack, refund, credits from Devr, low balance (20%) | Owner and admins (Cloud) | Yes, "Billing alerts" |
-| Payment failed, out of credits | Owner and admins (Cloud) | No |
-| Dispute opened, early fraud warning | `DEVR_OPERATOR_EMAILS` (Cloud) | No |
 
-Low-balance and out-of-credits alerts go out once per period each, and again after the next renewal or top-up. Optional emails have an unsubscribe link and `List-Unsubscribe` headers (one click, RFC 8058); everyone can change their choices in Settings → Account → Email.
+Optional emails have an unsubscribe link and `List-Unsubscribe` headers (one click, RFC 8058); everyone can change their choices in Settings → Account → Email.
 
 ## Forgot password
 

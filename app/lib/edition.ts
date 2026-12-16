@@ -2,11 +2,10 @@
  * Two editions from one codebase, chosen by DEVR_EDITION (default: community).
  *
  * - community: everything works as it always has. People bring their own AI
- *   keys or the organization's; there is no billing, no credit check, and
- *   nothing ever talks to Stripe.
- * - cloud: Devr Cloud. The organization pays for a plan and credit packs, AI
- *   runs on the platform's keys, and every model call is charged to the
- *   organization's credit balance.
+ *   keys or the organization's, and every model call the spending limits
+ *   allow goes ahead.
+ * - cloud: Devr Cloud, the hosted service. Its code lives in app/cloud/,
+ *   which the public Community tree does not have.
  *
  * Code outside app/cloud/ only sees this interface. The Cloud implementation is
  * loaded on demand by app/lib/.server/edition.ts and only when DEVR_EDITION is
@@ -23,32 +22,41 @@ export function editionName(env: unknown): EditionName {
   return typeof value === 'string' && value.trim().toLowerCase() === 'cloud' ? 'cloud' : 'community';
 }
 
-/** Who may buy credits decides what an out-of-credits message offers. */
-export type CreditRefusalCode = 'credits_buy' | 'credits_ask_owner';
-
-/** A model call the organization's plan or balance does not allow (answered with a 402). */
-export interface CreditRefusal {
-  allowed: false;
-  code: CreditRefusalCode;
-  message: string;
+/**
+ * What the chat shows for a refusal the edition explains itself: a title, one
+ * plain sentence, an icon and, when there is one, a next step as a button.
+ */
+export interface RefusalNotice {
+  title: string;
+  summary: string;
+  icon?: string;
+  action?: { label: string; href: string };
 }
 
-/** A model call that may go ahead, with what is left to spend. */
-export interface CreditAllowance {
+/** A model call the edition does not allow now (answered with a 402). */
+export interface AllowanceRefusal {
+  allowed: false;
+  code: string;
+  message: string;
+  notice?: RefusalNotice;
+}
+
+/** A model call that may go ahead. */
+export interface AllowanceGranted {
   allowed: true;
 
-  /** Micro-credits left in the organization's balance; null when nothing is metered (Community). */
-  remainingMicro: number | null;
+  /** What is left to spend, in the edition's own units; null when nothing is metered (Community). */
+  remaining: number | null;
 }
 
-export type CreditCheck = CreditRefusal | CreditAllowance;
+export type AllowanceCheck = AllowanceRefusal | AllowanceGranted;
 
 /** The person a check or charge is for. */
 export interface EditionUser {
   id: string;
   role: string;
 
-  /** The person's organization (billing is per organization). */
+  /** The person's organization. */
   orgId?: string;
   email?: string;
   name?: string;
@@ -60,19 +68,12 @@ export interface MeteredCall {
   costUsd: number;
   task: string;
 
-  /** Billed to the person's own key: never charged in credits. */
+  /** Paid with the person's own key. */
   ownKey?: boolean;
 }
 
-export type BillingRoute = 'summary' | 'checkout' | 'portal' | 'webhook';
-
-/**
- * Devr Cloud signup (docs/sign-in.md): 'page' (what /signup shows), 'email'
- * (the email form), 'verify' (a verification link) and 'resend' (another link).
- */
-export type SignupAction = 'page' | 'email' | 'verify' | 'resend';
-
-export interface BillingRequest {
+/** A request an edition answers itself (its own pages and API). */
+export interface EditionRequest {
   request: Request;
   env: Record<string, unknown>;
   user: EditionUser | null;
@@ -88,41 +89,45 @@ export interface Edition {
   readonly platformKeysOnly: boolean;
 
   /** Before a model call: may this person's organization spend now? */
-  checkCredits(env: Record<string, unknown>, user: EditionUser | undefined): Promise<CreditCheck>;
+  checkAllowance(env: Record<string, unknown>, user: EditionUser | undefined): Promise<AllowanceCheck>;
 
-  /** After calls were metered and saved: charge them to the organization's balance. */
+  /** After calls were metered and saved: hand them to the edition. */
   chargeUsage(env: Record<string, unknown>, calls: MeteredCall[]): Promise<void>;
 
-  /** Micro-credits for a dollar amount of provider cost (0 when nothing is charged). */
-  creditsFor(env: Record<string, unknown>, costUsd: number): number;
-
-  /** The billing API routes; Community answers 404. */
-  handleBilling(route: BillingRoute, request: BillingRequest): Promise<Response>;
+  /** A dollar amount of provider cost in the units `remaining` counts (0 when nothing is metered). */
+  unitsFor(env: Record<string, unknown>, costUsd: number): number;
 
   /**
-   * Devr Cloud's platform pages and their API (`action` names the call). Community, and
-   * anyone the Cloud edition does not let in, gets a plain 404.
+   * The edition's own pages and API: `area` names the feature, `action` the call.
+   * Community, and anyone the edition does not let in, gets a plain 404.
    */
-  handlePlatform(action: string, request: BillingRequest): Promise<Response>;
+  handle(area: string, action: string, request: EditionRequest): Promise<Response>;
 
-  /** Anyone may create an account and a new organization (/signup, "Continue with" from there). */
+  /** Anyone may create an account and a new organization ("Continue with" on the sign-in page). */
   readonly openSignup: boolean;
 
-  /** Signup and email verification; Community answers 404. */
-  handleSignup(action: SignupAction, request: BillingRequest): Promise<Response>;
+  /** The edition's extra /api/health fields (presence only, never a value); null when it has none. */
+  health(env: Record<string, unknown>): object | null;
+
+  /** Why this server cannot run model calls yet (a 503 with this code and message), or null. */
+  unavailable(env: Record<string, unknown>): { code: string; message: string } | null;
+
+  /** Logs, by name only, what the server is missing; called once per process. */
+  warnIfMisconfigured(env: Record<string, unknown>): void;
 }
 
 const notFound = () => Response.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
-/** Community: every check passes, nothing is charged, there are no billing routes. */
+/** Community: every check passes, nothing is metered, there are no edition pages. */
 export const COMMUNITY_EDITION: Edition = Object.freeze({
   name: 'community' as const,
   platformKeysOnly: false,
-  checkCredits: async () => ({ allowed: true as const, remainingMicro: null }),
+  checkAllowance: async () => ({ allowed: true as const, remaining: null }),
   chargeUsage: async () => undefined,
-  creditsFor: () => 0,
-  handleBilling: async () => notFound(),
-  handlePlatform: async () => notFound(),
+  unitsFor: () => 0,
+  handle: async () => notFound(),
   openSignup: false,
-  handleSignup: async () => notFound(),
+  health: () => null,
+  unavailable: () => null,
+  warnIfMisconfigured: () => undefined,
 });

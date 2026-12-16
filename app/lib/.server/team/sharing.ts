@@ -20,7 +20,7 @@ import {
  * How apps spread, on the database side:
  *  - Remix: an owner marks an app remixable; anyone signed in to this Studio
  *    can then start a project from a copy of its code (never its data, users
- *    or secrets), with the original credited. Teammates who can already open
+ *    or secrets), with the original named. Teammates who can already open
  *    the project can remix it without the flag.
  *  - Share links: a read-only link to the app's Dev version, with a share card.
  *  - The "Made with Devr" badge setting, read by the app host.

@@ -108,7 +108,7 @@ async function enhancePrompt({ context, request }: router.ActionFunctionArgs) {
   const teamEnv = getTeamEnv(context);
   const teamUser = isTeamModeConfigured(teamEnv) ? (context.teamUser ?? undefined) : undefined;
 
-  /* ---------- keys, spending limits and credits, before any model call (same rules as the chat) ---------- */
+  /* ---------- keys, spending limits and the edition's allowance, before any model call (same rules as the chat) ---------- */
 
   // Rewriting a prompt is a side task, so the fast model for the chosen service is enough.
   const call = await prepareSideCall({

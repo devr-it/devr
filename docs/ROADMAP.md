@@ -68,7 +68,7 @@ non-engineer can follow, and two releases without a breaking bug.
 
 ## Not planned for the open-source project
 
-Billing, metered managed resources and SSO/SCIM belong to a possible hosted offering and would live in a separate
+Paid plans, metered managed resources and SSO/SCIM belong to a possible hosted offering and would live in a separate
 service. They are not required to self-host Devr and nothing in this repository depends on them.
 
 Have an opinion on the order? Open an issue or a discussion; the roadmap changes with what teams actually need.

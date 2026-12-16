@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import type * as router from 'react-router';
 
 /*
@@ -25,8 +26,8 @@ const BUDGETS: ReadonlyArray<readonly [prefix: string, budget: Budget]> = [
   ['/api/chat', { max: 60, windowMs: MINUTE }],
   ['/api/github-', { max: 30, windowMs: MINUTE }],
 
-  // Stripe delivers bursts (a renewal sends several events at once); each one is signature-checked.
-  ['/api/stripe/webhook', { max: 300, windowMs: MINUTE }],
+  // The Cloud code's own budgets (signed callbacks that arrive in bursts).
+  ...cloudExtension.rateBudgets,
 
   // Each read downloads up to 20 MB from GitHub; solo mode has no sign-in in front of it.
   ['/api/hub/skill-pack', { max: 20, windowMs: 15 * MINUTE }],
@@ -103,8 +104,8 @@ function cleanAddress(raw: string | null | undefined): string | undefined {
 
 /**
  * The caller's address, only from sources a caller cannot forge: the server
- * adapter, Cloudflare's own header on Workers, or x-real-ip when the operator
- * says a proxy overwrites it.
+ * adapter, Cloudflare's own header on Workers, or x-real-ip when whoever runs
+ * the server says a proxy overwrites it.
  */
 export function getTrustedClientIP(req: Request, hostContext?: unknown): string | undefined {
   const host = hostContext as { clientAddress?: string; cloudflare?: { ctx?: { waitUntil?: unknown } } } | undefined;
@@ -267,7 +268,7 @@ type GuardOptions = {
   rateLimit?: boolean;
   allowedMethods?: string[];
 
-  /** Only for a route that authenticates every request itself (Stripe's signed webhook): skip the Origin check. */
+  /** Only for a route that authenticates every request itself (a signed callback): skip the Origin check. */
   signedRequestsOnly?: boolean;
 };
 

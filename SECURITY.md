@@ -22,8 +22,8 @@ Please include:
 
 - We acknowledge the report within 3 working days.
 - We send an assessment and a plan within 10 working days.
-- We fix confirmed issues in a release as soon as we can, publish the advisory with a CVE where it applies, and credit
-  you unless you prefer otherwise.
+- We fix confirmed issues in a release as soon as we can, publish the advisory with a CVE where it applies, and name
+  you in it unless you prefer otherwise.
 
 Please give us a reasonable time to ship a fix before disclosing publicly; 90 days is our default.
 

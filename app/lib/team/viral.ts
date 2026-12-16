@@ -166,15 +166,15 @@ function assistantText(entry: unknown): string {
     .join('');
 }
 
-export interface RemixCredit {
+export interface RemixOrigin {
   appName: string;
   author: string | null;
   slug: string;
 }
 
 /** The opening of a remixed project: who it came from, then the copied files as one build step. */
-export async function buildRemixMessages(files: RemixFile[], credit: RemixCredit): Promise<UIMessage[]> {
-  const by = credit.author ? ` by ${credit.author}` : '';
+export async function buildRemixMessages(files: RemixFile[], origin: RemixOrigin): Promise<UIMessage[]> {
+  const by = origin.author ? ` by ${origin.author}` : '';
 
   const actions = files.map(
     (file) => `<devrAction type="file" filePath="${escapeAttribute(file.path)}">
@@ -182,14 +182,14 @@ ${escapeDevrTags(file.content)}
 </devrAction>`,
   );
 
-  const intro = `This is your own copy of “${credit.appName}”${by}, made with Devr. It has the app’s code only: none of its data, users or secrets came along, so add your own keys under Secrets if it needs them. Describe what you want to change.`;
+  const intro = `This is your own copy of “${origin.appName}”${by}, made with Devr. It has the app’s code only: none of its data, users or secrets came along, so add your own keys under Secrets if it needs them. Describe what you want to change.`;
 
-  const bundle = `<devrArtifact id="remix-files" title="Remixed from ${escapeAttribute(credit.appName)}" type="bundled">
+  const bundle = `<devrArtifact id="remix-files" title="Remixed from ${escapeAttribute(origin.appName)}" type="bundled">
 ${actions.join('\n\n')}
 </devrArtifact>`;
 
   const opening = [
-    createMessage({ role: 'user', text: `Remix “${credit.appName}”${by}` }),
+    createMessage({ role: 'user', text: `Remix “${origin.appName}”${by}` }),
     createMessage({ role: 'assistant', text: `${intro}\n\n${bundle}` }),
   ] as UIMessage[];
 

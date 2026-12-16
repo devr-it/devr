@@ -116,16 +116,14 @@ describe.skipIf(!url)('organizations are isolated in every table (Postgres)', ()
   const failedSeeds: string[] = [];
 
   beforeAll(async () => {
-    // The schema, organizations and tenant role; with the Cloud code present, its billing tables too.
+    // The schema, organizations and tenant role; with the Cloud code present, its own tables too.
     await withSchemaOwner(env, async () => undefined);
 
     if (CLOUD_PRESENT) {
       const store = '../../../cloud/.server/pg-store';
+      const cloud = (await import(/* @vite-ignore */ store)) as { ensureCloudTables: (env: unknown) => Promise<void> };
 
-      const billing = (await import(/* @vite-ignore */ store)) as {
-        withBillingSql: (env: unknown, fn: (sql: Sql) => Promise<unknown>) => Promise<unknown>;
-      };
-      await asSystem('migrations', () => billing.withBillingSql(env, async () => undefined));
+      await asSystem('migrations', () => cloud.ensureCloudTables(env));
     }
 
     const sql = ownerConnection();

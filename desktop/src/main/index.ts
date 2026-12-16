@@ -29,7 +29,9 @@ if (!app.requestSingleInstanceLock()) {
 function main(): void {
   let settings: Settings;
   let studio: StudioWindow | null = null;
+
   const pendingLinks: string[] = [];
+
   let ready = false;
 
   registerProtocol();
@@ -63,7 +65,10 @@ function main(): void {
 
     installPermissionPolicy(() => settings.currentServer);
     registerFolderBridge({
-      current: () => (studio && !studio.window.isDestroyed() ? { webContents: studio.webContents, origin: studio.origin, window: studio.window } : null),
+      current: () =>
+        studio && !studio.window.isDestroyed()
+          ? { webContents: studio.webContents, origin: studio.origin, window: studio.window }
+          : null,
     });
     registerSetupIpc(settings, {
       onConnect: (url) => showStudio(url),
@@ -177,6 +182,7 @@ function main(): void {
     if (!settings.currentServer) {
       openSetupWindow('welcome');
       void dialog.showMessageBox({ type: 'info', message: 'Choose a Devr server first, then open the link again.' });
+
       return;
     }
 
@@ -187,7 +193,7 @@ function main(): void {
 
 function registerProtocol(): void {
   if (process.defaultApp && process.argv.length >= 2) {
-    // Running from source (electron .): register with the script path so links reach this checkout.
+    // Running from source (electron .): register with the script path so links reach this source folder.
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1]!)]);
   } else {
     app.setAsDefaultProtocolClient(PROTOCOL);

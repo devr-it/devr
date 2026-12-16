@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { useEffect, useMemo, useState } from 'react';
 import { useHydrated } from 'remix-utils/use-hydrated';
 import { PillSelect } from './PillSelect';
@@ -43,7 +44,10 @@ const KIND_ICONS: Record<ActivityKind, string> = {
   projects: 'i-ph:folder-simple',
   apps: 'i-ph:rocket-launch',
   workspace: 'i-ph:sliders-horizontal',
-  billing: 'i-ph:credit-card',
+  ...(Object.fromEntries(cloudExtension.activityKinds.map((kind) => [kind.id, kind.icon])) as Record<
+    (typeof cloudExtension.activityKinds)[number]['id'],
+    string
+  >),
 };
 
 const ACTION_ICONS: Partial<Record<AuditAction, string>> = {

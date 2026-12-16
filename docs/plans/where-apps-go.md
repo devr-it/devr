@@ -190,15 +190,15 @@ This is a core selling point for open source: your apps are never trapped, not e
 bring your own model keys and cloud connections. This must stay genuinely complete; it is what makes the project trend.
 
 **Devr Cloud (hosted, paid):**
-- Free: 1 builder, 3 apps on the Devr host, included AI credit to try it.
+- Free: 1 builder, 3 apps on the Devr host, some included AI use to try it.
 - Pro (per builder / month): unlimited apps, own domains, included AI usage with routing and caching, Railway/Vercel/Supabase connections with one-click OAuth.
 - Team: shared workspace, roles, audit log, app invites at scale, usage limits per person, priority builds.
 - Enterprise: SSO (SAML/OIDC), SCIM, audit export, data residency, private networking to company cloud, support SLA, on-prem install help.
-- **Managed resources:** on Cloud, the "Simple" stack's database, files and compute are run by us and billed by usage (Stripe metered billing),
+- **Managed resources:** on Cloud, the "Simple" stack's database, files and compute are run by us and charged by usage,
   with a hard monthly cap each workspace sets. People never need a cloud account to ship a real app.
-- **AI usage:** customers can bring their own key (no markup) or use Devr credits (routing + caching make credits cheaper than raw API prices for most builds).
+- **AI usage:** customers can bring their own key (no markup) or use Devr's included AI (routing + caching make it cheaper than raw API prices for most builds).
 
-Licensing: MIT for the core; Cloud-only services (billing, managed resources control plane) live in a separate private service.
+Licensing: MIT for the core; Cloud-only services (paid plans, managed resources control plane) live in a separate private service.
 No feature is removed from open source to sell Cloud; Cloud sells convenience, scale and compliance.
 
 ## 10. Friction we expect, and the answer
@@ -219,6 +219,6 @@ No feature is removed from open source to sell Cloud; Cloud sells convenience, s
 1. Stage 1 (in progress): slots + connections model; GitHub code; Devr and Railway compute; Devr and Railway Postgres / MySQL / MongoDB databases; Devr files; Pick for me (capability catalogue, recommender, Auto and Ask modes); wizard + Settings + Publish panel; compatibility checks. Dokploy, Coolify, Render, Fly.io, Neon and Supabase are listed as coming soon (no behaviour yet).
 2. Stage 2: Supabase (both isolation modes), Neon, Vercel, Netlify, Dokploy and Coolify (server URL + API token), Cloudflare R2, S3; OAuth connect buttons; cost lines. Each ships by adding its provider and flipping it on in `WORKING_PROVIDERS`; Pick for me starts using it with no other change.
 3. Stage 3: Google Cloud Run + Cloud SQL + GCS, Azure Container Apps + Azure PG + Blob, AWS App Runner + RDS + S3 with generated least-privilege scripts; move-between-providers.
-4. Commercial: Devr Cloud billing (Stripe metered), managed resources, plans, SSO/SCIM.
+4. Commercial: Devr Cloud plans, managed resources, SSO/SCIM.
 
 Each stage ships on its own, behind the same four slots, so nothing built earlier is thrown away.

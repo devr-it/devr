@@ -9,7 +9,7 @@ import { createOrganization } from './organizations';
 import { hashPassword } from './password';
 import { setProjectSecret } from './project-secrets';
 import { withOrg, withSchemaOwner, withSystem, type Sql } from './sql';
-import { asSystem, inOrg } from './tenant';
+import { inOrg } from './tenant';
 import { newShareToken } from '~/lib/team/viral';
 import routes from '~/routes';
 
@@ -19,11 +19,11 @@ import routes from '~/routes';
  *
  * Organization B gets real data: a project with its files and checkpoints, a
  * published app with users and records, a library item, AI usage, audit and
- * email rows, a secret, sessions, an invite, a reset link, a linked sign-in and
- * a Devr Cloud billing account. Every text field carries one marker string.
+ * email rows, a secret, sessions, an invite, a reset link, a linked sign-in and,
+ * with the Cloud code present, its own rows. Every text field carries one marker string.
  *
  * Then the owner of organization A calls every loader and action in
- * app/routes.ts, running in A like a real request, with B's ids in the route
+ * app/routes.ts (with the Cloud code, its routes too), running in A like a real request, with B's ids in the route
  * params, the query string and the body. Each answer must be a refusal (4xx), a
  * redirect, or an answer about A only: no answer may contain B's marker or any
  * of B's ids, tokens or emails (except a value the request itself sent, echoed
@@ -41,9 +41,26 @@ import routes from '~/routes';
 const url = process.env.TEST_DATABASE_URL;
 const env = { DATABASE_URL: url, TEAM_SECRET_KEY: 'a'.repeat(64), APP_HOST_URL: 'https://apps.example.test' };
 
+const CLOUD_PRESENT = existsSync(fileURLToPath(new URL('../../../cloud/.server/pg-store.ts', import.meta.url)));
+
+/** The Cloud code's part of this spec (app/cloud/.server/cross-org.test-helper.ts), when present. */
+interface CloudPart {
+  cloudRouteEnv: Record<string, string>;
+  cloudCoverage(tools: CaseTools): Record<string, { cases: (b: OrgB) => Case[] }>;
+  cloudExtraCases(tools: CaseTools): Record<string, (b: OrgB) => Case[]>;
+  prepareCloudTables(env: unknown): Promise<void>;
+  seedCloudA(env: unknown, user: TeamUser): Promise<void>;
+  seedCloudB(sql: Sql, b: OrgB): Promise<void>;
+  cloudSeededTables: string[];
+}
+
+const cloudHelper = '../../../cloud/.server/cross-org.test-helper';
+const cloud = CLOUD_PRESENT ? ((await import(/* @vite-ignore */ cloudHelper)) as CloudPart) : null;
+
 /*
- * What every request sees: Devr Cloud with its AI, Stripe and sandboxes set up (fetch is off, so
- * nothing is called), so each route gets past its setup checks to the part that reads data.
+ * What every request sees: Devr Cloud with its AI and sandboxes set up (and, with the Cloud code,
+ * its own settings; fetch is off, so nothing is called), so each route gets past its setup checks
+ * to the part that reads data.
  */
 const routeEnv = {
   ...env,
@@ -51,13 +68,9 @@ const routeEnv = {
   SANDBOX_RUNNER_URL: 'https://sandbox.example.test',
   SANDBOX_RUNNER_SECRET: 's'.repeat(40),
   ANTHROPIC_API_KEY: `sk-ant-api03-${'x'.repeat(40)}`,
-  DEVR_STRIPE_MODE: 'test',
-  STRIPE_TEST_SECRET_KEY: `sk_test_${'x'.repeat(24)}`,
-  STRIPE_TEST_WEBHOOK_SECRET: `whsec_${'x'.repeat(24)}`,
-  STRIPE_TEST_PUBLISHABLE_KEY: `pk_test_${'x'.repeat(24)}`,
+  ...cloud?.cloudRouteEnv,
 };
 
-const CLOUD_PRESENT = existsSync(fileURLToPath(new URL('../../../cloud/.server/pg-store.ts', import.meta.url)));
 const OWNER_A = 'routes-owner-a@example.test';
 const OWNER_B = 'routes-owner-b@example.test';
 const MEMBER_B = 'routes-member-b@example.test';
@@ -91,7 +104,6 @@ interface OrgB {
   appUserId: string;
   appUserEmail: string;
   appRecordId: string;
-  stripeCustomer: string;
 }
 
 interface Case {
@@ -112,6 +124,12 @@ interface Case {
 }
 
 type Coverage = { cases: (b: OrgB) => Case[] } | { exempt: string };
+
+interface CaseTools {
+  get: typeof get;
+  postJson: typeof postJson;
+  postForm: typeof postForm;
+}
 
 const NO_SERVER_CODE = 'no loader or action: the page renders in the browser and reads nothing on the server';
 
@@ -156,16 +174,6 @@ const COVERAGE: Record<string, Coverage> = {
         writesToB: [FAILED_SIGNIN],
       },
     ],
-  },
-  'routes/signup.tsx': {
-    cases: (b) => [
-      get('/signup'),
-      postForm('/signup', { email: b.ownerEmail, name: 'Someone', password: 'a-long-password-1', orgName: 'Mine' }),
-    ],
-  },
-  'routes/verify-email.$token.tsx': { cases: (b) => [get(`/verify-email/${b.inviteHash}`, { token: b.inviteHash })] },
-  'routes/api.signup.resend.ts': {
-    cases: (b) => [get('/api/signup/resend'), postJson('/api/signup/resend', { email: b.ownerEmail })],
   },
   'routes/welcome.tsx': { cases: () => [get('/welcome')] },
   'routes/setup.tsx': {
@@ -242,7 +250,7 @@ const COVERAGE: Record<string, Coverage> = {
   'routes/api.email.ts': {
     cases: () => [
       get('/api/email'),
-      postJson('/api/email', { intent: 'preferences', billing: false, product: false }),
+      postJson('/api/email', { intent: 'preferences', product: false }),
       postJson('/api/email', { intent: 'test' }),
     ],
   },
@@ -262,7 +270,7 @@ const COVERAGE: Record<string, Coverage> = {
     ],
   },
   'routes/settings.tsx': {
-    cases: () => [get('/settings/account', { section: 'account' }), get('/settings/billing', { section: 'billing' })],
+    cases: () => [get('/settings/account', { section: 'account' })],
   },
   'routes/api.account.ts': {
     cases: (b) => [postJson('/api/account', { id: b.ownerId, userId: b.ownerId, name: 'Owner A' }, {}, 'PATCH')],
@@ -415,29 +423,6 @@ const COVERAGE: Record<string, Coverage> = {
       postJson('/api/usage', { op: 'budgets', budgets: {} }),
     ],
   },
-  'routes/api.billing.ts': { cases: (b) => [get(`/api/billing?org=${b.orgId}`)] },
-  'routes/api.billing.checkout.ts': {
-    cases: (b) => [postJson('/api/billing/checkout', { offer: 'pack-10', org: b.orgId, orgId: b.orgId })],
-  },
-  'routes/api.billing.portal.ts': { cases: (b) => [postJson('/api/billing/portal', { org: b.orgId, orgId: b.orgId })] },
-  'routes/api.stripe.webhook.ts': {
-    cases: (b) => [
-      postJson('/api/stripe/webhook', {
-        type: 'checkout.session.completed',
-        data: { object: { customer: b.stripeCustomer, metadata: { org_id: b.orgId } } },
-      }),
-    ],
-  },
-  'routes/operator.tsx': { cases: () => [get('/operator')] },
-  'routes/api.operator.ts': {
-    cases: (b) => [
-      get('/api/operator/overview', { action: 'overview' }),
-      get(`/api/operator/ledger?org=${b.orgId}`, { action: 'ledger' }),
-      postJson('/api/operator/grant', { org: b.orgId, amountUsd: 5, reason: 'x' }, { action: 'grant' }),
-    ],
-  },
-  'routes/pricing.tsx': { cases: () => [get('/pricing')] },
-  'routes/legal.tsx': { cases: () => [get('/terms'), get('/privacy')] },
   'routes/api.help.ts': { cases: () => [get('/api/help')] },
   'routes/api.hub.ts': {
     cases: (b) => [
@@ -572,6 +557,21 @@ const COVERAGE: Record<string, Coverage> = {
   },
 };
 
+const TOOLS: CaseTools = { get, postJson, postForm };
+
+if (cloud) {
+  Object.assign(COVERAGE, cloud.cloudCoverage(TOOLS));
+
+  for (const [file, extra] of Object.entries(cloud.cloudExtraCases(TOOLS))) {
+    const coverage = COVERAGE[file];
+
+    if (coverage && 'cases' in coverage) {
+      const own = coverage.cases;
+      COVERAGE[file] = { cases: (b) => [...own(b), ...extra(b)] };
+    }
+  }
+}
+
 /* ---------- the route list ---------- */
 
 interface RouteEntry {
@@ -596,7 +596,14 @@ function flatten(entries: readonly RouteEntry[], parent = ''): { file: string; p
 const ROUTES = flatten(routes as unknown as RouteEntry[]);
 const ROUTE_FILES = [...new Set(ROUTES.map((route) => route.file))];
 
-const MODULES = import.meta.glob(['../../../routes/*.ts', '../../../routes/*.tsx', '!../../../routes/*.spec.*']);
+const MODULES = import.meta.glob([
+  '../../../routes/*.ts',
+  '../../../routes/*.tsx',
+  '../../../cloud/routes/*.ts',
+  '../../../cloud/routes/*.tsx',
+  '!../../../routes/*.spec.*',
+  '!../../../cloud/routes/*.spec.*',
+]);
 
 type RouteModule = Partial<Record<'loader' | 'action', (args: unknown) => unknown>>;
 
@@ -861,7 +868,7 @@ async function removeSpecOrganizations() {
 }
 
 async function createOrg(email: string, name: string, orgName: string): Promise<TeamUser> {
-  const created = await withSystem(env, 'auth.signup', async (sql) =>
+  const created = await withSystem(env, 'auth.setup', async (sql) =>
     createOrganization(sql, { email, name, passwordHash: await hashPassword('the-right-password-1') }, orgName),
   );
 
@@ -894,7 +901,6 @@ async function seedOrgB(owner: TeamUser): Promise<OrgB> {
     identitySubject: `b-subject-${r}`,
     secretName: `BSECRET_${r.toUpperCase()}`,
     appUserEmail: `routes-app-user-b-${r}@example.test`,
-    stripeCustomer: `cus_b${r}`,
   } as OrgB;
 
   await ownerSql(
@@ -996,13 +1002,8 @@ async function seedOrgB(owner: TeamUser): Promise<OrgB> {
         values (${b.projectId}, ${b.slug}, 'live', ${`https://example.test/${marker}`},
           ${`https://${b.slug}.example.test`}, ${marker}, ${owner.id})`;
 
-      if (CLOUD_PRESENT) {
-        await sql`
-          insert into billing_accounts (org_id, stripe_customer_id, subscription_id, price_lookup_key, status, notice)
-          values (${orgId}, ${b.stripeCustomer}, ${`sub_b${r}`}, 'devr_pro_25_monthly', 'active', ${marker})`;
-        await sql`
-          insert into credit_ledger (org_id, user_id, kind, bucket, amount_micro, source, note)
-          values (${orgId}, ${owner.id}, 'grant', 'plan', 5000000, 'spec', ${marker})`;
+      if (cloud) {
+        await cloud.seedCloudB(sql, b);
       }
     },
     orgId,
@@ -1081,33 +1082,16 @@ describe.skipIf(!url)('no route shows or changes another organization’s data (
 
     await withSchemaOwner(env, async () => undefined);
 
-    if (CLOUD_PRESENT) {
-      const store = '../../../cloud/.server/pg-store';
-
-      const billing = (await import(/* @vite-ignore */ store)) as {
-        withBillingSql: (env: unknown, fn: (sql: Sql) => Promise<unknown>) => Promise<unknown>;
-      };
-      await asSystem('migrations', () => billing.withBillingSql(env, async () => undefined));
+    if (cloud) {
+      await cloud.prepareCloudTables(env);
     }
 
     await removeSpecOrganizations();
 
     userA = await createOrg(OWNER_A, 'Owner A', 'Routes A');
 
-    // A has a plan and credits, so AI routes get past billing to the part that reads project and library data.
-    if (CLOUD_PRESENT) {
-      await ownerSql(
-        env,
-        async (sql) => {
-          await sql`
-            insert into billing_accounts (org_id, subscription_id, price_lookup_key, status)
-            values (${userA.orgId as string}, 'sub_routes_a', 'devr_pro_25_monthly', 'active')`;
-          await sql`
-            insert into credit_ledger (org_id, user_id, kind, bucket, amount_micro, source)
-            values (${userA.orgId as string}, ${userA.id}, 'grant', 'plan', 25000000, 'spec')`;
-        },
-        userA.orgId,
-      );
+    if (cloud) {
+      await cloud.seedCloudA(env, userA);
     }
 
     b = await seedOrgB(await createOrg(OWNER_B, 'Owner B', 'Routes B'));
@@ -1135,7 +1119,7 @@ describe.skipIf(!url)('no route shows or changes another organization’s data (
       'ai_usage',
       'team_audit',
       'email_outbox',
-      ...(CLOUD_PRESENT ? ['billing_accounts', 'credit_ledger'] : []),
+      ...(cloud?.cloudSeededTables ?? []),
     ]) {
       expect(filled).toContain(table);
     }
@@ -1170,7 +1154,7 @@ describe.skipIf(!url)('no route shows or changes another organization’s data (
         (statuses[file] ??= []).push(outcome.status);
         problems.push(...problemsWith(item, outcome, b));
 
-        // Whatever the route tried to send elsewhere (a model, Stripe, GitHub) is checked the same way.
+        // Whatever the route tried to send elsewhere (a model, a payment provider, GitHub) is checked the same way.
         await Promise.all(pending);
         problems.push(
           ...outbound.flatMap((text) =>

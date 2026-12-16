@@ -1,6 +1,8 @@
+import { cloudExtension } from '@devr/cloud/extension';
+
 /* .tsx so UnoCSS scans the icon class names below. */
 
-export const SETTINGS_SECTIONS = [
+const CORE_SECTIONS = [
   { id: 'account', label: 'Account', icon: 'i-ph:user-circle', summary: 'Your name, photo, password and devices' },
   { id: 'appearance', label: 'Appearance', icon: 'i-ph:circle-half', summary: 'Light or dark' },
   { id: 'models', label: 'Models', icon: 'i-ph:sparkle', summary: 'Which AI services Devr can use' },
@@ -25,14 +27,6 @@ export const SETTINGS_SECTIONS = [
     teamOnly: true,
   },
   {
-    id: 'billing',
-    label: 'Billing',
-    icon: 'i-ph:credit-card',
-    summary: 'Your plan, credits and invoices',
-    teamOnly: true,
-    cloudOnly: true,
-  },
-  {
     id: 'speed',
     label: 'Build speed',
     icon: 'i-ph:gauge',
@@ -48,21 +42,35 @@ export const SETTINGS_SECTIONS = [
   },
 ] as const;
 
-export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
+type CoreSection = (typeof CORE_SECTIONS)[number];
+type CloudSection = (typeof cloudExtension.settingsSections)[number];
+
+/** A section of Settings; with the Cloud code present, its sections too (each after the one it names). */
+export type SettingsSection = (CoreSection | CloudSection) & {
+  adminOnly?: boolean;
+  teamOnly?: boolean;
+  cloudOnly?: boolean;
+};
+
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = (CORE_SECTIONS as readonly SettingsSection[]).flatMap(
+  (section) => [section, ...cloudExtension.settingsSections.filter((extra) => extra.after === section.id)],
+);
+
+export type SettingsSectionId = SettingsSection['id'];
 
 /** Sections only admins see (and only in team mode). */
 export function isAdminSection(id: SettingsSectionId): boolean {
-  return SETTINGS_SECTIONS.some((section) => section.id === id && 'adminOnly' in section && section.adminOnly);
+  return SETTINGS_SECTIONS.some((section) => section.id === id && Boolean(section.adminOnly));
 }
 
 /** Sections everyone in a team sees (admins see more in them), and nobody sees outside team mode. */
 export function isTeamSection(id: SettingsSectionId): boolean {
-  return SETTINGS_SECTIONS.some((section) => section.id === id && 'teamOnly' in section && section.teamOnly);
+  return SETTINGS_SECTIONS.some((section) => section.id === id && Boolean(section.teamOnly));
 }
 
-/** Sections only Devr Cloud has (billing); Community never shows them. */
+/** Sections only a server running as Devr Cloud shows. */
 export function isCloudSection(id: SettingsSectionId): boolean {
-  return SETTINGS_SECTIONS.some((section) => section.id === id && 'cloudOnly' in section && section.cloudOnly);
+  return SETTINGS_SECTIONS.some((section) => section.id === id && Boolean(section.cloudOnly));
 }
 
 /** The sections a person sees. */
@@ -83,6 +91,7 @@ export function isSettingsSection(value: unknown): value is SettingsSectionId {
 
 /** Older links and names for the same places, so bookmarks keep working. */
 const SECTION_ALIASES: Record<string, SettingsSectionId> = {
+  ...(cloudExtension.settingsAliases as Record<string, SettingsSectionId>),
   profile: 'account',
   theme: 'appearance',
   providers: 'models',
@@ -97,8 +106,6 @@ const SECTION_ALIASES: Record<string, SettingsSectionId> = {
   'where-your-apps-go': 'hosting',
   deploy: 'hosting',
   spend: 'usage',
-  plan: 'billing',
-  credits: 'billing',
   budgets: 'usage',
   diagnostics: 'help',
   support: 'help',

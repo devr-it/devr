@@ -130,7 +130,6 @@ describe('activity', () => {
     expect(activityKind('owner.transfer')).toBe('people');
     expect(activityKind('project.delete')).toBe('projects');
     expect(activityKind('infra.change')).toBe('apps');
-    expect(activityKind('billing.grant')).toBe('billing');
     expect(activityKind('workspace.hosting')).toBe('workspace');
     expect(activityKind('something.new')).toBe('workspace');
   });

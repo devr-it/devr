@@ -1,41 +1,25 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
 /*
- * Community, the default edition, never touches billing: no credit checks, no
- * charges, no billing routes, and the Cloud module (and with it Stripe) is
- * never even loaded. Code outside app/cloud/ reaches Cloud only through the
- * @devr/cloud alias, which has a Community stand-in, so the public tree builds
- * without app/cloud/.
+ * Community, the default edition, allows every model call the spending limits
+ * allow, meters nothing, has no edition pages, and never loads the Cloud
+ * module. Code outside app/cloud/ reaches Cloud only through the @devr/cloud
+ * alias, which has a Community stand-in, so the public tree builds without
+ * app/cloud/.
  */
 
-const { cloudLoaded, stripeConstructed } = vi.hoisted(() => ({
-  cloudLoaded: vi.fn(),
-  stripeConstructed: vi.fn(),
-}));
-
-vi.mock('stripe', () => ({
-  default: class {
-    constructor() {
-      stripeConstructed();
-    }
-  },
-}));
+const { cloudLoaded } = vi.hoisted(() => ({ cloudLoaded: vi.fn() }));
 
 vi.mock('@devr/cloud/.server/edition', async (importOriginal) => {
   cloudLoaded();
   return importOriginal();
 });
 
-vi.mock('~/lib/security', () => ({ withSecurity: <T>(handler: T) => handler }));
-
 const { COMMUNITY_EDITION, editionName } = await import('~/lib/edition');
 const { getEdition } = await import('~/lib/.server/edition');
-const { billingRoute } = await import('~/lib/.server/billing-route');
-const { platformApi, platformPage } = await import('~/lib/.server/platform-route');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -55,103 +39,27 @@ describe('editions', () => {
     expect(editionName({ DEVR_EDITION: ' Cloud ' })).toBe('cloud');
   });
 
-  it('in Community allows every call, charges nothing and has no billing routes, without loading Cloud or Stripe', async () => {
-    // Even with live Stripe keys present, nothing happens until DEVR_EDITION=cloud.
-    const env = {
-      DATABASE_URL: 'postgres://unused',
-      STRIPE_SECRET_KEY: 'rk_live_present_but_unused',
-      STRIPE_WEBHOOK_SECRET: 'whsec_present_but_unused',
-    };
-
+  it('in Community allows every call, meters nothing and has no edition pages, without loading Cloud', async () => {
+    const env = { DATABASE_URL: 'postgres://unused' };
     const edition = await getEdition(env);
 
     expect(edition).toBe(COMMUNITY_EDITION);
     expect(edition.platformKeysOnly).toBe(false);
-    expect(await edition.checkCredits(env, { id: 'u1', role: 'member' })).toEqual({
-      allowed: true,
-      remainingMicro: null,
-    });
+    expect(edition.openSignup).toBe(false);
+    expect(await edition.checkAllowance(env, { id: 'u1', role: 'member' })).toEqual({ allowed: true, remaining: null });
     await edition.chargeUsage(env, [{ userId: 'u1', costUsd: 10, task: 'build' }]);
-    expect(edition.creditsFor(env, 10)).toBe(0);
+    expect(edition.unitsFor(env, 10)).toBe(0);
+    expect(edition.health(env)).toBeNull();
+    expect(edition.unavailable(env)).toBeNull();
 
-    const context = { cloudflare: { env }, teamUser: { id: 'u1', email: 'o@example.com', name: 'O', role: 'owner' } };
+    const response = await edition.handle('any', 'page', {
+      request: new Request('http://localhost/x'),
+      env,
+      user: null,
+    });
 
-    const routes = [
-      ['summary', 'GET'],
-      ['checkout', 'POST'],
-      ['portal', 'POST'],
-      ['webhook', 'POST'],
-    ] as const;
-
-    for (const [route, method] of routes) {
-      const request = new Request(`http://localhost/api/billing/${route}`, {
-        method,
-        headers: { 'Stripe-Signature': 't=1,v1=abc' },
-        ...(method === 'POST' ? { body: '{}' } : {}),
-      });
-
-      const response = await billingRoute(route, { request, context } as unknown as ActionFunctionArgs &
-        LoaderFunctionArgs);
-
-      expect(response.status).toBe(404);
-    }
-
+    expect(response.status).toBe(404);
     expect(cloudLoaded).not.toHaveBeenCalled();
-    expect(stripeConstructed).not.toHaveBeenCalled();
-  });
-
-  it('in Community has no operator dashboard: page and API answer 404 even for a listed operator', async () => {
-    const env = {
-      DATABASE_URL: 'postgres://unused',
-      STRIPE_SECRET_KEY: 'rk_live_present_but_unused',
-      DEVR_OPERATOR_EMAILS: 'ops@example.com',
-    };
-
-    const context = {
-      cloudflare: { env },
-      teamUser: { id: 'u1', email: 'ops@example.com', name: 'Ops', role: 'owner' },
-    };
-
-    expect(
-      (
-        await COMMUNITY_EDITION.handlePlatform('page', {
-          request: new Request('http://localhost/operator'),
-          env,
-          user: null,
-        })
-      ).status,
-    ).toBe(404);
-
-    for (const [action, method] of [
-      ['overview', 'GET'],
-      ['payments', 'GET'],
-      ['ledger', 'GET'],
-      ['usage', 'GET'],
-      ['grant', 'POST'],
-      ['refund', 'POST'],
-      ['note', 'POST'],
-    ] as const) {
-      const request = new Request(`http://localhost/api/operator/${action}`, {
-        method,
-        headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
-        ...(method === 'POST' ? { body: '{"amountUsd":"5","reason":"test"}' } : {}),
-      });
-
-      const response = await platformApi({ request, context, params: { action } } as unknown as ActionFunctionArgs &
-        LoaderFunctionArgs);
-
-      expect(response.status).toBe(404);
-    }
-
-    const page = await platformPage('page', {
-      request: new Request('http://localhost/operator'),
-      context,
-      params: {},
-    } as unknown as LoaderFunctionArgs).catch((error: unknown) => error);
-
-    expect(page).toMatchObject({ init: { status: 404 } });
-    expect(cloudLoaded).not.toHaveBeenCalled();
-    expect(stripeConstructed).not.toHaveBeenCalled();
   });
 
   it('keeps Cloud code behind the @devr/cloud alias, with a stand-in for each entry point', () => {
@@ -172,16 +80,22 @@ describe('editions', () => {
 
     expect(aliased.size).toBeGreaterThan(0);
 
-    for (const entry of aliased) {
-      const standIn = ['.ts', '.tsx'].some((ext) => {
+    const isFile = (base: string) =>
+      ['.ts', '.tsx'].some((ext) => {
         try {
-          return statSync(join(root, 'app/lib/cloud-absent', `${entry}${ext}`)).isFile();
+          return statSync(`${base}${ext}`).isFile();
         } catch {
           return false;
         }
       });
 
-      expect(standIn, `app/lib/cloud-absent/${entry} is missing`).toBe(true);
+    for (const entry of aliased) {
+      expect(isFile(join(root, 'app/lib/cloud-absent', entry)), `app/lib/cloud-absent/${entry} is missing`).toBe(true);
+
+      // With the Cloud code present, it has the real module for every stand-in.
+      if (existsSync(join(root, 'app/cloud'))) {
+        expect(isFile(join(root, 'app/cloud', entry)), `app/cloud/${entry} is missing`).toBe(true);
+      }
     }
   });
 });

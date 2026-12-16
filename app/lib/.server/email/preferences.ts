@@ -1,43 +1,68 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { constantTimeEqual } from '~/lib/.server/team/password';
 import type { Sql } from '~/lib/.server/team/sql';
+import type { ExtraEmailCategory } from '~/lib/cloud-extension';
 
 /*
- * Which email a person wants. Essential mail (sign-in, security, invites,
- * a failed payment, running out of credits) always goes out; the optional
- * kinds can be turned off in Settings → Account or with the one-click
- * unsubscribe link at the bottom of each optional email.
+ * Which email a person wants. Essential mail (sign-in, security, invites and
+ * whatever the Cloud code marks essential) always goes out; the optional kinds
+ * can be turned off in Settings → Account or with the one-click unsubscribe
+ * link at the bottom of each optional email. The Cloud code adds its own
+ * optional kinds, each with its own column in email_preferences.
  *
  * Unsubscribe links carry the person's id and the kind of mail, signed with
  * HMAC-SHA256 under a random key kept in the database, so a link cannot be
  * forged for someone else and never contains an email address.
  */
 
-export type EmailCategory = 'essential' | 'billing' | 'product';
-export type OptionalCategory = Exclude<EmailCategory, 'essential'>;
+export type OptionalCategory = 'product' | (typeof cloudExtension.emailCategories)[number]['id'];
+export type EmailCategory = 'essential' | OptionalCategory;
 
-export const OPTIONAL_CATEGORIES: readonly OptionalCategory[] = ['billing', 'product'];
+/** Every optional kind of mail: the Cloud code's first, then product updates. */
+export const EMAIL_CATEGORIES: readonly (ExtraEmailCategory & { id: OptionalCategory })[] = [
+  ...cloudExtension.emailCategories,
+  {
+    id: 'product',
+    column: 'product_updates',
+    label: 'Product updates',
+    description: 'Occasional news about what’s new in Devr.',
+  },
+];
 
-export const CATEGORY_LABELS: Record<OptionalCategory, string> = {
-  billing: 'Billing alerts',
-  product: 'Product updates',
-};
+export const OPTIONAL_CATEGORIES: readonly OptionalCategory[] = EMAIL_CATEGORIES.map((category) => category.id);
 
-export interface EmailPreferences {
-  billing: boolean;
-  product: boolean;
-}
+export const CATEGORY_LABELS = Object.fromEntries(
+  EMAIL_CATEGORIES.map((category) => [category.id, category.label]),
+) as Record<OptionalCategory, string>;
 
-export const DEFAULT_PREFERENCES: EmailPreferences = Object.freeze({ billing: true, product: true });
+export type EmailPreferences = Record<OptionalCategory, boolean>;
+
+export const DEFAULT_PREFERENCES: EmailPreferences = Object.freeze(
+  Object.fromEntries(OPTIONAL_CATEGORIES.map((id) => [id, true])) as EmailPreferences,
+);
+
+/** The email_preferences column for each optional kind; checked so a column name never carries SQL. */
+export const PREFERENCE_COLUMNS: readonly string[] = EMAIL_CATEGORIES.map(({ column }) => {
+  if (!/^[a-z][a-z0-9_]*$/.test(column)) {
+    throw new Error(`Bad email preference column: ${column}`);
+  }
+
+  return column;
+});
 
 export function isOptionalCategory(value: unknown): value is OptionalCategory {
-  return value === 'billing' || value === 'product';
+  return typeof value === 'string' && (OPTIONAL_CATEGORIES as readonly string[]).includes(value);
 }
 
 export async function getPreferences(sql: Sql, userId: string): Promise<EmailPreferences> {
-  const [row] = await sql<{ billing_alerts: boolean; product_updates: boolean }[]>`
-    select billing_alerts, product_updates from email_preferences where user_id = ${userId}`;
+  const [row] = await sql<Record<string, boolean>[]>`
+    select ${sql(PREFERENCE_COLUMNS as string[])} from email_preferences where user_id = ${userId}`;
 
-  return row ? { billing: row.billing_alerts, product: row.product_updates } : { ...DEFAULT_PREFERENCES };
+  if (!row) {
+    return { ...DEFAULT_PREFERENCES };
+  }
+
+  return Object.fromEntries(EMAIL_CATEGORIES.map(({ id, column }) => [id, row[column]])) as EmailPreferences;
 }
 
 export async function savePreferences(
@@ -53,11 +78,15 @@ export async function savePreferences(
     }
   }
 
+  const values = Object.fromEntries(EMAIL_CATEGORIES.map(({ id, column }) => [column, next[id]]));
+
   await sql`
-    insert into email_preferences (org_id, user_id, billing_alerts, product_updates, updated_at)
-    select org_id, id, ${next.billing}, ${next.product}, now() from team_users where id = ${userId}
-    on conflict (user_id) do update
-      set billing_alerts = excluded.billing_alerts, product_updates = excluded.product_updates, updated_at = now()`;
+    insert into email_preferences (org_id, user_id)
+    select org_id, id from team_users where id = ${userId}
+    on conflict (user_id) do nothing`;
+  await sql`
+    update email_preferences set ${sql(values, ...PREFERENCE_COLUMNS)}, updated_at = now()
+    where user_id = ${userId}`;
 
   return next;
 }

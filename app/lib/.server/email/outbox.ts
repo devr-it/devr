@@ -237,7 +237,7 @@ export async function recentOutbox(sql: Sql, limit = 20): Promise<OutboxRow[]> {
   return rows.map(toOutboxRow);
 }
 
-/** Rows that failed for good, or are still retrying after an error, newest first (operators). */
+/** Rows that failed for good, or are still retrying after an error, newest first (for whoever runs the server). */
 export async function outboxProblems(sql: Sql, limit = 20): Promise<OutboxRow[]> {
   const rows = await sql<RecentRow[]>`
     select id::text as id, kind, to_address, status, attempts, last_error, created_at, sent_at

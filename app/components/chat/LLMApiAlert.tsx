@@ -40,11 +40,11 @@ const DISMISS_BUTTON = cx(
   'focus:outline-none focus:ring-2 focus:ring-devr-elements-button-secondary-background focus:ring-offset-2',
 );
 
-/* Credit and setup problems are written for people, so they read as text rather than raw error output. */
-const isPlainSpoken = (kind: LlmErrorAlertType['errorType']) => kind === 'credits' || kind === 'setup';
+/* Server notices and setup problems are written for people, so they read as text rather than raw error output. */
+const isPlainSpoken = (kind: LlmErrorAlertType['errorType']) => kind === 'notice' || kind === 'setup';
 
 function AlertBody({ alert }: { alert: LlmErrorAlertType }) {
-  const { description, errorType, provider } = alert;
+  const { description, errorType, provider, summary } = alert;
 
   let extra = null;
 
@@ -60,7 +60,7 @@ function AlertBody({ alert }: { alert: LlmErrorAlertType }) {
 
   return (
     <motion.div {...appear(0.2)} className="mt-2 text-sm text-devr-elements-textSecondary">
-      <p>{llmAlertMessage(errorType, provider)}</p>
+      <p>{llmAlertMessage(errorType, provider, summary)}</p>
       {extra}
     </motion.div>
   );
@@ -78,7 +78,9 @@ export default function LlmErrorAlert(props: LlmErrorAlertProps) {
     >
       <div className="items-start flex">
         <motion.div {...popIcon} className="flex-shrink-0">
-          <div className={cx(llmAlertIcon(alert.errorType), 'text-xl text-devr-elements-button-danger-text')} />
+          <div
+            className={cx(llmAlertIcon(alert.errorType, alert.icon), 'text-xl text-devr-elements-button-danger-text')}
+          />
         </motion.div>
 
         <div className="flex-1 ml-3">

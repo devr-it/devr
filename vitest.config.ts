@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { cloudAlias } from './scripts/vite/cloud-alias';
@@ -16,6 +18,26 @@ import { cloudAlias } from './scripts/vite/cloud-alias';
 
 /** `folder/file` for each file: keeps the list grouped by folder. A plain full path works too. */
 const under = (folder: string, ...files: string[]) => files.map((file) => `${folder}/${file}`);
+
+const root = fileURLToPath(new URL('./', import.meta.url));
+
+/** The Devr Cloud code's React tests: every *.spec.tsx under app/cloud/ outside .server (none without that folder). */
+function cloudDomTests(): string[] {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name);
+
+      if (entry.isDirectory()) {
+        return entry.name === '.server' ? [] : walk(path);
+      }
+
+      return entry.name.endsWith('.spec.tsx') ? [relative(root, path)] : [];
+    });
+
+  const cloud = join(root, 'app/cloud');
+
+  return existsSync(cloud) ? walk(cloud).sort() : [];
+}
 
 export const DOM_TESTS: string[] = [
   ...under('app', 'routes.spec.tsx'),
@@ -69,15 +91,9 @@ export const DOM_TESTS: string[] = [
   ...under('app/lib/security', 'sanitize.spec.ts'),
   ...under('app/lib/stores', 'library-solo.spec.ts', 'providers.spec.ts'),
   ...under('app/lib/team', 'shortcuts.spec.ts'),
-  ...under(
-    'app/routes',
-    'hub.solo.spec.tsx',
-    'hub.spec.tsx',
-    'pricing.spec.tsx',
-    'setup.cloud.spec.tsx',
-    'team.spec.tsx',
-  ),
+  ...under('app/routes', 'hub.solo.spec.tsx', 'hub.spec.tsx', 'team.spec.tsx', 'welcome.spec.tsx'),
   ...under('app/utils', 'folderImport.spec.ts'),
+  ...cloudDomTests(),
 ];
 
 const IGNORED = [

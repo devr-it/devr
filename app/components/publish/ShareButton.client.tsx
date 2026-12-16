@@ -206,7 +206,7 @@ export function ShareButton() {
                     <span>
                       <span className="block font-medium text-devr-elements-textPrimary">Remixable</span>
                       Anyone signed in to this Devr can start their own copy of the code. Data, users and secrets are
-                      never copied; you’re credited.
+                      never copied; you’re named as the original.
                     </span>
                   </label>
                   {remixUrl ? (

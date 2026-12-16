@@ -1,5 +1,5 @@
 import { createRequestHandler, RouterContextProvider, type ServerBuild } from 'react-router';
-import { warnIfCloudMisconfigured } from '~/lib/.server/cloud-readiness';
+import { warnIfEditionMisconfigured } from '~/lib/.server/edition';
 import { kickOutbox } from '~/lib/.server/email';
 import { withRedactedErrors } from '~/lib/.server/net/redact-response';
 import type { TeamUser } from '~/lib/.server/team/auth';
@@ -82,8 +82,8 @@ async function answer(request: Request, context: StudioContext, env: Env, ctx: E
 
 const worker: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
-    // Devr Cloud: warns once per process, by name only, about missing AI or Stripe settings.
-    warnIfCloudMisconfigured(env as Settings);
+    // Once per process: the edition warns, by name only, about settings it is missing.
+    warnIfEditionMisconfigured(env);
 
     // The Studio has one public address (PUBLIC_HOST); other names redirect to it.
     const redirect = canonicalRedirect(request, env as Settings);

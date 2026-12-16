@@ -2,7 +2,7 @@ import { createUIMessageStreamResponse, isStepCount, toUIMessageStream, type Too
 import type { ActionFunctionArgs as ChatRouteArgs } from 'react-router';
 import * as chatStream from '~/lib/.server/api/chat-stream';
 import * as apiErrors from '~/lib/.server/api/errors';
-import { checkCredits, checkSpending, flushMeteredUsage, resolveRequestKeys } from '~/lib/.server/chat/ai-access';
+import { checkAllowance, checkSpending, flushMeteredUsage, resolveRequestKeys } from '~/lib/.server/chat/ai-access';
 import { hasImportedTemplate, narrowContext } from '~/lib/.server/chat/context-step';
 import { continuationMessages } from '~/lib/.server/chat/continuation';
 import { composeGuidance } from '~/lib/.server/chat/guidance';
@@ -117,11 +117,11 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
     return apiErrors.toApiErrorResponse(budgetReachedError(block));
   }
 
-  // Devr Cloud: the organization's plan and credits (Community: always allowed).
-  const credits = await checkCredits({ teamEnv, teamUser });
+  // What the edition allows the organization (Community: always allowed).
+  const allowance = await checkAllowance({ teamEnv, teamUser });
 
-  if (credits.refusal) {
-    return apiErrors.toApiErrorResponse(credits.refusal);
+  if (allowance.refusal) {
+    return apiErrors.toApiErrorResponse(allowance.refusal);
   }
 
   requestTimer.mark('budget');
@@ -194,7 +194,7 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
   });
 
   const tally = createUsageTally();
-  const stopAtZeroCredits = credits.stopAtZero(meter);
+  const stopWhenSpent = allowance.stopAtZero(meter);
 
   const flushUsage = () => flushMeteredUsage(teamEnv, teamUser, meter, ownKeys);
 
@@ -417,8 +417,8 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
             // Past the per-build limit: end after this step; the next request pauses and asks.
             meter.stopAtBuildLimit,
 
-            // Out of credits (Devr Cloud): end after this step; the next request is refused with "Buy credits".
-            ...(stopAtZeroCredits ? [stopAtZeroCredits] : []),
+            // Nothing left to spend (the edition's allowance): end after this step; the next request is refused.
+            ...(stopWhenSpent ? [stopWhenSpent] : []),
           ],
           timeout: requestTimeout(agentStepPending),
           ...(agentStepPending

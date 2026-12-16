@@ -1,3 +1,4 @@
+import { cloudExtension } from '@devr/cloud/extension';
 import { getUserFromRequest, readSessionToken, type TeamUser } from './auth';
 import { entryRedirect, hasSetupLaterCookie, isPublicPage, PUBLIC_PAGE_PREFIXES, PUBLIC_PAGES } from './entry';
 import { isTeamModeConfigured, type TeamEnv } from './sql';
@@ -25,15 +26,15 @@ const PUBLIC_PREFIXES = [
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /*
- * Stripe's webhook (Devr Cloud billing). Stripe has no session and no Origin of
- * ours, so exactly this path, and only for POST, skips the sign-in and
- * cross-origin checks; the route refuses anything without a valid Stripe
- * signature. Everything else (method, rate limits, headers) still applies.
+ * Callbacks another service makes (listed by the Cloud code). The caller has no
+ * session and no Origin of ours, so exactly these paths, and only for POST, skip
+ * the sign-in and cross-origin checks; each route refuses anything without the
+ * caller's valid signature. Everything else (method, rate limits, headers) still applies.
  */
-export const STRIPE_WEBHOOK_PATH = '/api/stripe/webhook';
+const SIGNED_POST_PATHS: ReadonlySet<string> = new Set(cloudExtension.signedPostPaths);
 
-export function isStripeWebhook(request: Request, pathname: string): boolean {
-  return request.method === 'POST' && pathname === STRIPE_WEBHOOK_PATH;
+export function isSignedCallback(request: Request, pathname: string): boolean {
+  return request.method === 'POST' && SIGNED_POST_PATHS.has(pathname);
 }
 
 export type GateResult = { response: Response } | { user: TeamUser | null };
@@ -92,7 +93,7 @@ export async function teamGate(request: Request, env: TeamEnv): Promise<GateResu
 
   const url = new URL(request.url);
 
-  if (isStripeWebhook(request, url.pathname)) {
+  if (isSignedCallback(request, url.pathname)) {
     return { user: null };
   }
 

@@ -3,7 +3,7 @@ import { renderEmail, type RenderedEmail } from './layout';
 /*
  * The words of each email Devr sends in both editions. Short, plain, US
  * English. Every function returns the subject, the HTML and the plain text.
- * Devr Cloud's billing emails live with the Cloud code (app/cloud).
+ * Devr Cloud's own emails live with the Cloud code (app/cloud).
  */
 
 const roleWord = (role: string) => (role === 'admin' ? 'an admin' : role === 'owner' ? 'the owner' : 'a member');

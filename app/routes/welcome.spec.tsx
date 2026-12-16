@@ -1,17 +1,12 @@
-import { pricingCatalog } from '@devr/cloud/catalog';
 import { render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import PricingRoute, { loader } from './pricing';
 import WelcomeRoute, { loader as welcomeLoader } from './welcome';
 import { publicLinks } from '~/lib/brand';
 
-const hasCloudPrices = pricingCatalog() !== null;
-
 /*
- * The public pages promise only what is built, and link only to pages that
- * exist: no live-app limit or hosting charge on /pricing, and the source,
- * install command and desktop downloads only once their addresses are set.
+ * The landing page links only to pages that exist: the source, install command
+ * and desktop downloads only once their addresses are set.
  */
 
 async function renderPage(
@@ -34,43 +29,6 @@ async function renderPage(
 
   return screen.findByRole('main');
 }
-
-describe('/pricing', () => {
-  it.runIf(hasCloudPrices)('says publishing is included and promises no live-app limit or hosting charge', async () => {
-    await renderPage(PricingRoute, loader, {});
-
-    const text = document.body.textContent ?? '';
-
-    expect(text).toMatch(/Publishing your apps included/);
-    expect(text).not.toMatch(/live apps included/i);
-    expect(text).not.toMatch(/hosting cost/i);
-  });
-
-  it.runIf(!hasCloudPrices)('shows no plans or prices in the Community edition', async () => {
-    await renderPage(PricingRoute, loader, {});
-
-    const text = document.body.textContent ?? '';
-
-    expect(text).toMatch(/Prefer to run it yourself\?/);
-    expect(text).not.toMatch(/\$\d/);
-    expect(screen.queryByRole('heading', { name: 'Monthly plans' })).toBeNull();
-  });
-
-  it('says the source is coming soon until DEVR_SOURCE_URL is set', async () => {
-    await renderPage(PricingRoute, loader, {});
-
-    expect(document.body.textContent).toMatch(/The source is coming soon/);
-    expect(screen.queryByRole('link', { name: 'Get the source' })).toBeNull();
-  });
-
-  it('links to the source once it is configured', async () => {
-    await renderPage(PricingRoute, loader, { DEVR_SOURCE_URL: 'https://github.com/example/devr' });
-
-    expect(screen.getByRole('link', { name: 'Get the source' }).getAttribute('href')).toBe(
-      'https://github.com/example/devr',
-    );
-  });
-});
 
 describe('/welcome', () => {
   it('leaves out the source, install command and desktop downloads until they are configured', async () => {
