@@ -18,7 +18,7 @@
   var USE = 'data-devr-use';
 
   // Projects made before Devr got its name carry the previous one in their stamps.
-  var OLD = 'data-' + ['ship', 'yard'].join('');
+  var OLD = 'data-' + 'before-devr';
   var ACCENT = '#0d99ff';
 
   var active = false;
