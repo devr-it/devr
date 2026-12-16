@@ -10,6 +10,8 @@ If you run Devr Community on your own servers, you control that data and this po
 
 **Account details.** Your name, email address, password (stored only as a secure hash), photo if you add one, your role, and the organization you belong to.
 
+**Sign-in with Google or GitHub.** If you choose to sign up or sign in with Google or GitHub, we receive only your name, your email address (and whether the provider has verified it), your profile picture address and the provider's account ID. We use them only to create your account, sign you in and show your name; we do not get your password, and we ask for no access to your files, mail, contacts, repositories or anything else in that account. You can disconnect a sign-in method in **Settings → Account**, and you can also remove Devr's access from your Google or GitHub account settings at any time. Devr's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+
 **Your content.** What you type and upload, and what Devr builds for you: prompts, chat history, project files, code, app data and files.
 
 **Usage and billing records.** Which AI models were used, how many tokens, what it cost and which person spent it; your plan, credit balance and payment history. Stripe handles card details: we never see or store full card numbers.
