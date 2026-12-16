@@ -17,10 +17,13 @@ iptables -A DEVR-SANDBOX -j RETURN
 
 # Traffic leaving a sandbox for anywhere else (Docker forwards it through DOCKER-USER).
 iptables -C DOCKER-USER -i devr+ -j DEVR-SANDBOX 2>/dev/null || iptables -I DOCKER-USER -i devr+ -j DEVR-SANDBOX
-# Traffic addressed to the host itself (its gateway address on each bridge).
-iptables -C INPUT -i devr+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
-  || iptables -I INPUT -i devr+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-iptables -C INPUT -i devr+ -j DROP 2>/dev/null || iptables -A INPUT -i devr+ -j DROP
+# Traffic addressed to the host itself (its gateway address on each bridge, or its public
+# address). These two rules go first in INPUT: a host firewall (ufw) that allows SSH or HTTPS
+# from anywhere would otherwise let sandboxes reach those ports through the bridge.
+while iptables -D INPUT -i devr+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null; do :; done
+while iptables -D INPUT -i devr+ -j DROP 2>/dev/null; do :; done
+iptables -I INPUT 1 -i devr+ -j DROP
+iptables -I INPUT 1 -i devr+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
 # The same for IPv6, if the host routes it to sandboxes.
 if command -v ip6tables >/dev/null 2>&1 && ip6tables -L DOCKER-USER >/dev/null 2>&1; then

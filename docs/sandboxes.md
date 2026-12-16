@@ -7,7 +7,7 @@ Python, Postgres), and a preview link.
 ```
 Studio (devr.it) ──HTTPS──> Runner (host service) ──Docker API──> one container per project
                                  │                                   └─ sandbox agent (:7070)
-person's browser ──> <project>--preview.dev.devr.it ──> runner proxy ──> app port in that container
+person's browser ──> <project>--preview.preview.devr.it ──> runner proxy ──> app port in that container
 ```
 
 ## Pieces
@@ -84,10 +84,10 @@ docker build -f runner/Dockerfile -t devr-sandbox-runner .
 sudo sh host/firewall.sh
 docker run -d --name devr-runner --restart unless-stopped --network host \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -e SANDBOX_RUNNER_SECRET=... -e SANDBOX_PREVIEW_DOMAIN=dev.devr.it devr-sandbox-runner
+  -e SANDBOX_RUNNER_SECRET=... -e SANDBOX_PREVIEW_DOMAIN=preview.devr.it devr-sandbox-runner
 ```
 
-Put TLS in front of it (wildcard certificate for `*.dev.devr.it`). `SANDBOX_RUNNER_URL` and
+Put TLS in front of it: `sandbox.devr.it` for the runner API and `*.preview.devr.it` for previews (published apps use `*.dev.devr.it` on the app host, so previews get their own name). Optional runner settings: `HOST` (listen address, e.g. 127.0.0.1 behind the proxy), default and maximum per-sandbox limits, `SANDBOX_MAX_RUNNING` (beyond it a start gets 503 `at_capacity`), and `SANDBOX_RESOLV_CONF` (a resolv.conf mounted into each sandbox; needed under gVisor, whose network stack can't reach Docker's built-in resolver). `SANDBOX_RUNNER_URL` and
 `SANDBOX_RUNNER_SECRET` tell the Studio where it is. Locally: Docker Desktop, Colima or
 OrbStack.
 

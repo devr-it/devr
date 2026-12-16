@@ -35,10 +35,10 @@ export const names = (id) => ({
 /** The agent token of one sandbox: derived, so a restarted runner still knows it, and never stored. */
 export const agentToken = (secret, id) => createHmac('sha256', secret).update(`agent:${id}`).digest('hex');
 
-export function clampLimits(input = {}) {
+export function clampLimits(input = {}, defaults = DEFAULT_LIMITS, max = MAX_LIMITS) {
   const pick = (key) => {
     const value = Number(input[key]);
-    return Number.isFinite(value) && value > 0 ? Math.min(value, MAX_LIMITS[key]) : DEFAULT_LIMITS[key];
+    return Number.isFinite(value) && value > 0 ? Math.min(value, max[key]) : Math.min(defaults[key], max[key]);
   };
 
   return { memoryMb: pick('memoryMb'), cpus: pick('cpus'), pids: Math.round(pick('pids')) };
@@ -48,7 +48,7 @@ export function clampLimits(input = {}) {
  * The container spec. Everything that makes a sandbox safe to hand to a stranger lives here:
  * read-only system, non-root, no capabilities, no privilege gain, limits, its own network.
  */
-export function containerSpec({ id, image, secret, limits, runtime }) {
+export function containerSpec({ id, image, secret, limits, runtime, resolvConf = '' }) {
   const { network, volume } = names(id);
 
   return {
@@ -64,7 +64,12 @@ export function containerSpec({ id, image, secret, limits, runtime }) {
         '/tmp': 'rw,exec,nosuid,size=1g',
         '/home/devr': 'rw,exec,nosuid,size=1g,uid=1000,gid=1000',
       },
-      Mounts: [{ Type: 'volume', Source: volume, Target: '/workspace' }],
+      Mounts: [
+        { Type: 'volume', Source: volume, Target: '/workspace' },
+        // gVisor cannot reach Docker's built-in resolver (127.0.0.11) on a sandbox network, so a
+        // host file naming public resolvers replaces it (SANDBOX_RESOLV_CONF).
+        ...(resolvConf ? [{ Type: 'bind', Source: resolvConf, Target: '/etc/resolv.conf', ReadOnly: true }] : []),
+      ],
       CapDrop: ['ALL'],
       SecurityOpt: ['no-new-privileges'],
       PidsLimit: limits.pids,
@@ -92,6 +97,11 @@ export function createSandboxes({
   self,
   runtime = '',
   idleMinutes = 20,
+  defaultLimits = DEFAULT_LIMITS,
+  maxLimits = MAX_LIMITS,
+  // How many sandboxes may run at once (0: no cap), so one host cannot be overcommitted.
+  maxRunning = 0,
+  resolvConf = '',
   fetchImpl = fetch,
   now = () => Date.now(),
 }) {
@@ -169,6 +179,14 @@ export function createSandboxes({
       const { container, network, volume } = names(id);
       let found = await docker.inspectContainer(container);
 
+      if (maxRunning > 0 && !found?.State?.Running) {
+        const running = (await docker.listContainers(['devr.sandbox=1'])) ?? [];
+
+        if (running.filter((item) => item.State === 'running').length >= maxRunning) {
+          throw new RunnerError(503, 'at_capacity', 'Every sandbox slot on this server is in use. Try again shortly.');
+        }
+      }
+
       if (!found) {
         if (!(await docker.inspectNetwork(network))) {
           await docker.createNetwork({
@@ -182,7 +200,7 @@ export function createSandboxes({
         await docker.createVolume({ Name: volume, Labels: { 'devr.sandbox': '1', 'devr.project': id } });
         await docker.createContainer(
           container,
-          containerSpec({ id, image, secret, limits: clampLimits(requested), runtime }),
+          containerSpec({ id, image, secret, limits: clampLimits(requested, defaultLimits, maxLimits), runtime, resolvConf }),
         );
         found = await docker.inspectContainer(container);
       }

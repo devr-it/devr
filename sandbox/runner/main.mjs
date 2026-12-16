@@ -1,5 +1,5 @@
 import { createDocker } from './docker.mjs';
-import { createSandboxes } from './sandboxes.mjs';
+import { DEFAULT_LIMITS, MAX_LIMITS, createSandboxes } from './sandboxes.mjs';
 import { createRunnerServer } from './server.mjs';
 
 const env = process.env;
@@ -14,6 +14,13 @@ const docker = createDocker({ host: env.DOCKER_HOST?.startsWith('tcp://') ? env.
 const info = await docker.info();
 const runtime = env.SANDBOX_RUNTIME ?? (info.Runtimes?.runsc ? 'runsc' : '');
 
+// Optional per-host overrides, e.g. SANDBOX_DEFAULT_MEMORY_MB=1024, SANDBOX_MAX_CPUS=2.
+const limitsFrom = (prefix, base) => {
+  const read = (name, fallback) => (Number(env[`${prefix}_${name}`]) > 0 ? Number(env[`${prefix}_${name}`]) : fallback);
+
+  return { memoryMb: read('MEMORY_MB', base.memoryMb), cpus: read('CPUS', base.cpus), pids: read('PIDS', base.pids) };
+};
+
 const sandboxes = createSandboxes({
   docker,
   secret,
@@ -23,6 +30,11 @@ const sandboxes = createSandboxes({
   self: env.SANDBOX_RUNNER_CONTAINER || '',
   runtime,
   idleMinutes: Number(env.SANDBOX_IDLE_MINUTES) || 20,
+  defaultLimits: limitsFrom('SANDBOX_DEFAULT', DEFAULT_LIMITS),
+  maxLimits: limitsFrom('SANDBOX_MAX', MAX_LIMITS),
+  maxRunning: Number(env.SANDBOX_MAX_RUNNING) || 0,
+  // A host file such as /etc/devr/resolv.conf; needed with gVisor (see containerSpec).
+  resolvConf: env.SANDBOX_RESOLV_CONF || '',
 });
 
 const server = createRunnerServer({
@@ -33,10 +45,12 @@ const server = createRunnerServer({
   previewPort: env.SANDBOX_PREVIEW_PORT ?? '',
 });
 const port = Number(env.PORT) || 7171;
+// 127.0.0.1 when a reverse proxy on the same host terminates TLS in front of the runner.
+const listenHost = env.HOST || '0.0.0.0';
 
-server.listen(port, '0.0.0.0', () => {
+server.listen(port, listenHost, () => {
   console.log(
-    `Devr sandbox runner on :${port}${runtime ? ` (runtime ${runtime})` : ' (no gVisor on this host: standard container isolation)'}`,
+    `Devr sandbox runner on ${listenHost}:${port}${runtime ? ` (runtime ${runtime})` : ' (no gVisor on this host: standard container isolation)'}`,
   );
 });
 
