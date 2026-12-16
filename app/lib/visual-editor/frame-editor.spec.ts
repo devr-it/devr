@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { OLD_NAME } from '~/lib/common/old-name';
 
 // jsdom comes with Vitest here, without its type package.
 type Jsdom = new (html: string, options?: Record<string, unknown>) => { window: Window & typeof globalThis };
@@ -27,8 +28,8 @@ const PAGE = `<!doctype html><html><body>
   </main>
 </body></html>`;
 
-function load() {
-  const dom = new JSDOM(PAGE, { url: 'https://preview.test/', runScripts: 'outside-only' });
+function load(html = PAGE) {
+  const dom = new JSDOM(html, { url: 'https://preview.test/', runScripts: 'outside-only' });
   const window = dom.window as unknown as Window & typeof globalThis & { eval(code: string): unknown };
   const posted: Message[] = [];
 
@@ -173,6 +174,17 @@ describe('visual editor in the preview', () => {
 
     page.send({ type: 'DEVR_EDIT_RESELECT', loc: 'src/Gone.tsx:1:1' });
     expect(page.last('DEVR_EDIT_LOST')).toBeDefined();
+  });
+
+  it('reads the stamps of projects made under the previous name', () => {
+    const page = load(PAGE.replaceAll('data-devr-', `data-${OLD_NAME}-`));
+    page.send({ type: 'INSPECTOR_ACTIVATE', active: true });
+    page.click(page.$('button span'));
+
+    expect(page.last('INSPECTOR_CLICK')?.elementInfo).toMatchObject({
+      loc: 'src/Button.tsx:3:10',
+      use: 'src/App.tsx:8:7',
+    });
   });
 
   it('reports changed classes after the dev server reloads them', async () => {

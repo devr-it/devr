@@ -9,6 +9,10 @@ const listening = await agent.listen();
 
 console.log(`Devr sandbox agent on :${listening}, project at ${agent.root}`);
 
+if (await agent.resume()) {
+  console.log('Started the app again.');
+}
+
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, async () => {
     await agent.close();

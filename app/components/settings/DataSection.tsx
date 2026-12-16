@@ -16,6 +16,7 @@ import {
 } from '~/lib/persistence/backup';
 import { deleteAllChats } from '~/lib/persistence/chats';
 import { downloadBlob } from '~/utils/downloadBlob';
+import { userMessage } from '~/utils/userMessage';
 
 const cookieJar: CookieJar = {
   get: (name) => Cookies.get(name),
@@ -50,7 +51,7 @@ export default function DataSection() {
     try {
       await task();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Something went wrong.');
+      toast.error(userMessage(error, 'Something went wrong.'));
     } finally {
       setBusy(null);
     }

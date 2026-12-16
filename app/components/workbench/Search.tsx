@@ -3,6 +3,7 @@ import { editorLine, groupHits, previewHit, toHits, type SearchHit } from './sea
 import { searchWithRipgrep } from '~/lib/runtime/ripgrepClient';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { WORK_DIR } from '~/utils/constants';
+import { userMessage } from '~/utils/userMessage';
 
 /** Wait this long after the last keystroke before searching. */
 const DEBOUNCE_MS = 300;
@@ -19,7 +20,7 @@ type Outcome =
   | { phase: 'done'; hits: SearchHit[] }
   | { phase: 'failed'; message: string };
 
-const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const describeError = (error: unknown) => userMessage(error, 'The search did not finish. Try again.');
 
 /**
  * Debounced ripgrep over the project for `query`. A newer query, or unmount,

@@ -10,6 +10,7 @@ import { isAdminRole, roleLabel } from '~/lib/team/roles';
 import { percentChange, type RangePreset, type UsageSource } from '~/lib/team/usage-analytics';
 import type { SettingsAccount } from '~/routes/settings';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 type UsageReply = { ok?: boolean; error?: string; budgets?: AiBudgets };
 
@@ -445,7 +446,7 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
       },
       (failure: unknown) => {
         if (!superseded) {
-          setLoadError(failure instanceof Error ? failure.message : 'Could not load usage.');
+          setLoadError(userMessage(failure, 'Could not load usage.'));
           setIsLoading(false);
         }
       },
@@ -554,7 +555,7 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
           ))}
         </select>
       ) : null}
-      {view && view.options.providers.length > 1 ? (
+      {!cloud && view && view.options.providers.length > 1 ? (
         <select
           aria-label="Service"
           className={selectClass}
@@ -569,7 +570,7 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
           ))}
         </select>
       ) : null}
-      {view && view.options.models.length > 1 ? (
+      {!cloud && view && view.options.models.length > 1 ? (
         <select
           aria-label="Model"
           className={selectClass}
@@ -644,7 +645,7 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
             }
           />
           <Stat
-            label="On the organization’s key"
+            label={cloud ? 'Organization' : 'On the organization’s key'}
             value={formatUsd(summary.totals.teamUsd)}
             note={
               cloud
@@ -682,7 +683,7 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
         {admin && view.people ? (
           <Group
             title="People and limits"
-            description="This month and today, on the organization’s key. Set a different limit for anyone."
+            description={`This month and today${cloud ? '' : ', on the organization’s key'}. Set a different limit for anyone.`}
           >
             <ul>
               {view.people
@@ -704,24 +705,32 @@ export default function UsageSection({ account }: { account: SettingsAccount | n
           </Group>
         ) : null}
 
-        <div className="grid gap-x-6 lg:grid-cols-2">
-          <Group title="By service">
-            <BreakdownList entries={summary.byProvider} empty="No AI use in this period." limit={6} />
-          </Group>
+        {cloud ? (
           <Group title="By kind of work">
             <BreakdownList entries={summary.byTask} empty="No AI use in this period." limit={6} />
           </Group>
-        </div>
+        ) : (
+          <>
+            <div className="grid gap-x-6 lg:grid-cols-2">
+              <Group title="By service">
+                <BreakdownList entries={summary.byProvider} empty="No AI use in this period." limit={6} />
+              </Group>
+              <Group title="By kind of work">
+                <BreakdownList entries={summary.byTask} empty="No AI use in this period." limit={6} />
+              </Group>
+            </div>
 
-        <Group title="By model">
-          <BreakdownList entries={summary.byModel} empty="No AI use in this period." />
-        </Group>
+            <Group title="By model">
+              <BreakdownList entries={summary.byModel} empty="No AI use in this period." />
+            </Group>
+          </>
+        )}
 
         <Group title="By project">
           <BreakdownList entries={summary.byProject} empty="No project used the AI in this period." />
         </Group>
 
-        {summary.totals.unpricedTokens > 0 ? (
+        {!cloud && summary.totals.unpricedTokens > 0 ? (
           <p className="mb-8 px-1 text-[13px] text-devr-elements-textSecondary">
             {tokenCount(summary.totals.unpricedTokens)} tokens used a model without a known price. They’re counted in
             tokens but not in the amounts above.

@@ -2,6 +2,7 @@ import * as rtl from '@testing-library/react';
 import * as fc from 'fast-check';
 import { afterEach, expect, describe, it, vi } from 'vitest';
 import * as tree from './FileTree';
+import { rememberAccess, showAccessFor } from '~/lib/stores/collab';
 import type { FileMap as Entries } from '~/lib/stores/files';
 
 const lockedPaths = vi.hoisted(() => new Set<string>());
@@ -177,5 +178,30 @@ describe('row markers', () => {
     const text = rtl.screen.getByRole('button', { name: /notes\.md/ }).textContent ?? '';
     expect(text).toMatch(/\+[1-9]\d*/);
     expect(text).toMatch(/-[1-9]\d*/);
+  });
+});
+
+describe('for someone who may only view', () => {
+  it('offers copying a path and nothing that changes files', async () => {
+    const menu = async () => {
+      const view = draw({ files: sample });
+      rtl.fireEvent.contextMenu(row('notes.md'));
+      await rtl.screen.findByRole('menu');
+
+      const labels = rtl.screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
+      view.unmount();
+
+      return labels;
+    };
+
+    rememberAccess({ chatId: 'shared', access: 'view' });
+    showAccessFor('shared');
+
+    const viewer = await menu();
+    expect(viewer.length).toBeGreaterThan(0);
+    expect(viewer.every((label) => /^Copy/.test(label!))).toBe(true);
+
+    showAccessFor(undefined);
+    expect((await menu()).some((label) => /^Delete/.test(label!))).toBe(true);
   });
 });

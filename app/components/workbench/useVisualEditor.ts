@@ -8,6 +8,7 @@ import { EditHistory } from '~/lib/visual-editor/history';
 import { askAiPrompt, publicFileName, textLabel, type VisualSelection } from '~/lib/visual-editor/panel-model';
 import { planEdit, type EditRequest, type EditTarget } from '~/lib/visual-editor/source-edit';
 import { WORK_DIR } from '~/utils/constants';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * The workbench side of the visual editor: turns edit mode on in the preview,
@@ -163,7 +164,7 @@ export function useVisualEditor(
 
         return true;
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not save the change.');
+        toast.error(userMessage(error, 'Could not save the change.'));
         return false;
       } finally {
         setBusy(false);
@@ -199,7 +200,7 @@ export function useVisualEditor(
         readFile,
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save the change.');
+      toast.error(userMessage(error, 'Could not save the change.'));
     }
   }, []);
 
@@ -368,7 +369,7 @@ export function useVisualEditor(
         await workbenchStore.createFile(path, new Uint8Array(await image.arrayBuffer()));
         workbenchStore.setSelectedFile(previousFile);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not upload the image.');
+        toast.error(userMessage(error, 'Could not upload the image.'));
         return;
       } finally {
         setBusy(false);

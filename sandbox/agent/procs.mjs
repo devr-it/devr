@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import { AgentError, resolveInside } from './paths.mjs';
 
 const MAX_RUNNING = 20;
@@ -7,11 +8,51 @@ const KEEP_FINISHED = 50;
 const MAX_OUTPUT = 1024 * 1024;
 const MAX_TIMEOUT = 24 * 60 * 60 * 1000;
 
+/** What the Studio says a command is for: the app's server, a terminal, or (anything else) a task. */
+const PURPOSES = new Set(['run', 'terminal']);
+
+/** Programs that are only the terminal itself, not something running in it. */
+const SHELLS = new Set(['sh', 'dash', 'bash', 'script', 'tini']);
+
+/** Every process as { pid, parent, name }, from /proc; null where there is none to read. */
+async function processTable() {
+  try {
+    const pids = (await fs.readdir('/proc')).filter((name) => /^\d+$/.test(name));
+    const stats = await Promise.all(pids.map((pid) => fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '')));
+
+    return stats.flatMap((stat) => {
+      // `pid (name) state ppid ...`; the name may itself hold spaces and brackets.
+      const match = stat.match(/^(\d+) \((.*)\) \S+ (\d+)/s);
+      return match ? [{ pid: Number(match[1]), parent: Number(match[3]), name: match[2] }] : [];
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Whether anything but shells runs below `pid`. */
+export function runsSomething(table, pid) {
+  const below = new Set([pid]);
+
+  // Children can be listed before their parents, so go over the table until nothing new turns up.
+  for (let size = 0; size !== below.size;) {
+    size = below.size;
+
+    for (const item of table) {
+      if (below.has(item.parent)) {
+        below.add(item.pid);
+      }
+    }
+  }
+
+  return table.some((item) => below.has(item.pid) && !SHELLS.has(item.name));
+}
+
 /**
  * Commands run with `sh -lc` in their own process group, so stopping one stops everything it
  * started. Output is kept (the last 1 MB) so a viewer who connects late sees what happened.
  */
-export function createProcesses({ root, baseEnv = process.env, onEvent = () => {} }) {
+export function createProcesses({ root, baseEnv = process.env, onEvent = () => {}, lastRun = null }) {
   const all = new Map();
 
   function summary(proc) {
@@ -22,6 +63,7 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
       status: proc.status,
       exitCode: proc.exitCode,
       signal: proc.signal,
+      ...(proc.purpose ? { purpose: proc.purpose } : {}),
       startedAt: proc.startedAt,
       endedAt: proc.endedAt,
     };
@@ -36,8 +78,11 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
   }
 
   function record(proc, stream, data) {
-    const chunk = { stream, data: data.toString('utf8') };
+    // `at`: where this piece starts in everything the command printed, so a viewer that lost its
+    // connection can continue without repeating itself.
+    const chunk = { stream, data: data.toString('utf8'), at: proc.printed };
     proc.output.push(chunk);
+    proc.printed += chunk.data.length;
     proc.outputBytes += chunk.data.length;
 
     while (proc.outputBytes > MAX_OUTPUT && proc.output.length > 1) {
@@ -50,12 +95,27 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
     }
   }
 
-  async function start({ command, cwd = '.', env = {}, timeoutMs } = {}) {
+  async function start({ command, cwd = '.', env = {}, timeoutMs, purpose } = {}) {
     if (typeof command !== 'string' || command.trim().length === 0 || command.length > 10_000) {
       throw new AgentError(400, 'bad_command', 'command must be 1 to 10,000 characters.');
     }
 
-    if ([...all.values()].filter((proc) => proc.status === 'running').length >= MAX_RUNNING) {
+    const running = [...all.values()].filter((proc) => proc.status === 'running');
+
+    // The app's server, asked for again (after a restart here, a page reload there): the one
+    // that runs is the answer. A second one would only take another port.
+    if (purpose === 'run') {
+      const same = running.find(
+        (proc) =>
+          proc.purpose === 'run' && !proc.stopping && proc.cwd === cwd && proc.command.trim() === command.trim(),
+      );
+
+      if (same) {
+        return { ...summary(same), reused: true };
+      }
+    }
+
+    if (running.length >= MAX_RUNNING) {
       throw new AgentError(429, 'too_many', `At most ${MAX_RUNNING} commands can run at once; stop one first.`);
     }
 
@@ -78,6 +138,8 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
       id,
       command,
       cwd,
+      purpose: PURPOSES.has(purpose) ? purpose : null,
+      stopping: false,
       child,
       status: 'running',
       exitCode: null,
@@ -86,6 +148,7 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
       endedAt: null,
       output: [],
       outputBytes: 0,
+      printed: 0,
       trimmed: false,
       listeners: new Set(),
       timer: null,
@@ -118,6 +181,10 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
 
     if (Number.isFinite(limit) && limit > 0) {
       proc.timer = setTimeout(() => stop(id, 'SIGKILL'), Math.min(limit, MAX_TIMEOUT));
+    }
+
+    if (proc.purpose === 'run') {
+      void lastRun?.save({ command, cwd });
     }
 
     onEvent({ type: 'process', ...summary(proc) });
@@ -177,6 +244,8 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
     const proc = get(id);
 
     if (proc.status === 'running') {
+      proc.stopping = true;
+
       try {
         process.kill(-proc.child.pid, signal);
       } catch {
@@ -195,6 +264,20 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
     return [...all.values()].map(summary);
   }
 
+  /** Whether a task runs: anything but the app's server and terminals nothing runs in. */
+  async function busy() {
+    const running = [...all.values()].filter((proc) => proc.status === 'running' && proc.purpose !== 'run');
+
+    if (running.some((proc) => proc.purpose !== 'terminal')) {
+      return true;
+    }
+
+    const table = running.length > 0 ? await processTable() : [];
+
+    // Without a process table a terminal might be doing anything.
+    return table === null || running.some((proc) => runsSomething(table, proc.child.pid));
+  }
+
   function stopAll() {
     for (const proc of all.values()) {
       if (proc.status === 'running') {
@@ -203,5 +286,5 @@ export function createProcesses({ root, baseEnv = process.env, onEvent = () => {
     }
   }
 
-  return { start, follow, input, stop, list, stopAll, summary: (id) => summary(get(id)) };
+  return { start, follow, input, stop, busy, list, stopAll, summary: (id) => summary(get(id)) };
 }

@@ -40,7 +40,7 @@ describe('choosing a transport', () => {
 
     expect(smtp.kind).toBe('smtp');
     expect(smtp.label).toBe('SMTP · smtp.gmail.com:465 (TLS)');
-    expect(smtp.from).toEqual({ name: 'Devr', address: 'noreply@devr.it' });
+    expect(smtp.from).toEqual({ name: 'Devr', address: 'noreply@example.com' });
     expect(JSON.stringify({ label: smtp.label, from: smtp.from, problem: smtp.problem })).not.toContain('app-password');
 
     expect(createTransport({}).label).toBe('Not configured');
@@ -49,6 +49,29 @@ describe('choosing a transport', () => {
     expect(createTransport({ RESEND_API_KEY: 're_x', DEVR_EMAIL_FROM: 'Acme <apps@example.com>' }).from.address).toBe(
       'apps@example.com',
     );
+  });
+
+  it('sends from the signed-in mailbox, else noreply@ this server’s domain, and asks for MAIL_FROM otherwise', () => {
+    const relay = { SMTP_HOST: 'smtp.example.test' };
+
+    expect(createTransport({ ...relay, PUBLIC_HOST: 'devr.example.com' }).from.address).toBe(
+      'noreply@devr.example.com',
+    );
+    expect(createTransport({ ...relay, STUDIO_URL: 'https://studio.example.com' }).from.address).toBe(
+      'noreply@studio.example.com',
+    );
+    expect(
+      createTransport({ SMTP_USER: 'apikey', SMTP_PASSWORD: 'secret-123', PUBLIC_HOST: 'devr.example.com' }).from
+        .address,
+    ).toBe('noreply@devr.example.com');
+
+    for (const env of [
+      relay,
+      { ...relay, PUBLIC_HOST: 'http://localhost:5173' },
+      { ...relay, PUBLIC_HOST: '10.0.0.5' },
+    ]) {
+      expect(createTransport(env).problem).toMatch(/Set MAIL_FROM/);
+    }
   });
 
   it('reports unusable settings instead of sending', async () => {

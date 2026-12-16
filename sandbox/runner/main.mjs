@@ -33,6 +33,7 @@ const sandboxes = createSandboxes({
   defaultLimits: limitsFrom('SANDBOX_DEFAULT', DEFAULT_LIMITS),
   maxLimits: limitsFrom('SANDBOX_MAX', MAX_LIMITS),
   maxRunning: Number(env.SANDBOX_MAX_RUNNING) || 0,
+  evictIdleMinutes: env.SANDBOX_EVICT_IDLE_MINUTES ? Number(env.SANDBOX_EVICT_IDLE_MINUTES) || 0 : 5,
   // A host file such as /etc/devr/resolv.conf; needed with gVisor (see containerSpec).
   resolvConf: env.SANDBOX_RESOLV_CONF || '',
 });

@@ -3,6 +3,7 @@
  * template's files into a project snapshot, and wording what went wrong.
  */
 import type { FileMap } from '~/lib/stores/files';
+import { userMessage } from '~/utils/userMessage';
 
 /**
  * The snapshot for a fresh starter project: every file under `workDir`, plus
@@ -38,9 +39,5 @@ export function starterErrorMessage(cause: unknown, timedOut: boolean): string {
     return STARTER_TIMEOUT_MESSAGE;
   }
 
-  if (cause instanceof Error && cause.message) {
-    return cause.message;
-  }
-
-  return 'The starter project could not be created.';
+  return userMessage(cause, 'The starter project could not be created.');
 }

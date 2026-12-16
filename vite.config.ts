@@ -80,11 +80,16 @@ function readPackageVersion(): string {
 /*
  * Production is served by `vite preview` (see the Dockerfile), which refuses
  * requests whose Host header it does not know. Accept the platform's public
- * domain plus anything in the comma-separated ALLOWED_HOSTS.
+ * domain, PUBLIC_HOST and anything in the comma-separated ALLOWED_HOSTS. Each
+ * may be written as a bare name or a full address.
  */
 function previewHosts(): string[] | undefined {
-  const hosts = [process.env.RAILWAY_PUBLIC_DOMAIN, ...(process.env.ALLOWED_HOSTS ?? '').split(',')]
-    .map((host) => host?.trim() ?? '')
+  const hosts = [
+    process.env.RAILWAY_PUBLIC_DOMAIN,
+    process.env.PUBLIC_HOST,
+    ...(process.env.ALLOWED_HOSTS ?? '').split(','),
+  ]
+    .map((host) => (host?.trim() ?? '').replace(/^https?:\/\//i, '').replace(/(:\d+)?(\/.*)?$/, ''))
     .filter((host) => host.length > 0);
 
   return hosts.length ? hosts : undefined;

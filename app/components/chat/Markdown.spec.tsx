@@ -97,6 +97,22 @@ describe('Markdown', () => {
     expect(screen.getByText('Buy now')).toBeInTheDocument();
   });
 
+  it('leaves out buttons that would send a message when there is no way to send one', () => {
+    render(
+      <Markdown html>
+        {quickActions(
+          button('message', 'data-message="Add tests"', 'Add tests'),
+          button('implement', 'data-message="Build it"', 'Build it'),
+          button('link', 'data-href="https://example.com"', 'Read more'),
+        )}
+      </Markdown>,
+    );
+
+    expect(screen.queryByText('Add tests')).toBeNull();
+    expect(screen.queryByText('Build it')).toBeNull();
+    expect(screen.getByText('Read more')).toBeTruthy();
+  });
+
   it('sends a quick-action message tagged with the model and provider', () => {
     const append = vi.fn();
     render(

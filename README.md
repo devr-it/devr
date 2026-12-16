@@ -24,7 +24,6 @@ and publishes it with real sign-in, a real database and file storage, on servers
   <a href="#-features"><b>✨ Features</b></a> ·
   <a href="#-desktop-app"><b>💻 Desktop</b></a> ·
   <a href="#%EF%B8%8F-architecture"><b>🏗️ Architecture</b></a> ·
-  <a href="docs/ROADMAP.md"><b>🗺️ Roadmap</b></a> ·
   <a href="https://github.com/devr-it/devr/discussions"><b>💬 Discussions</b></a>
 </p>
 
@@ -200,9 +199,9 @@ curl -fsSL https://raw.githubusercontent.com/devr-it/devr/main/install.sh | sh
 ```
 
 That's it. The installer checks Docker, downloads Devr, creates a `.env` with random secrets (it never overwrites
-existing ones) and starts everything. Then:
+existing ones), starts everything and prints the address and a one-time setup code. Then:
 
-1. 🌐 **Open** http://localhost:5173 and create the admin account.
+1. 🌐 **Open** http://localhost:5173 and create the admin account with the setup code.
 2. 🔑 **Paste an AI key** (Anthropic recommended; OpenAI, Google Gemini and OpenRouter work too) and press **Test key**.
 3. ✍️ **Describe an app**, watch it build, press **Publish**. Published apps live at http://localhost:8080.
 
@@ -214,10 +213,8 @@ existing ones) and starts everything. Then:
 - **Already have the source?** Run `./install.sh` inside it, or `docker compose up -d --build` once `.env` exists.
 - **Connect people's tools** (Google Sheets, Slack, ...): `./install.sh --with-connections` also runs Nango. See
   [Connect people's tools](TEAM_MODE.md#connect-peoples-tools).
-- **Railway:** a one-click template is coming. For now, follow
-  [TEAM_MODE.md → Deploy on Railway](TEAM_MODE.md#deploy-on-railway).
+- **Railway:** follow [TEAM_MODE.md → Deploy on Railway](TEAM_MODE.md#deploy-on-railway).
 - **Day to day:** `docker compose stop`, `docker compose up -d`, `docker compose logs -f`.
-- **Update:** `git pull && docker compose up -d --build`.
 
 Keys you save in the browser are encrypted in your database with `TEAM_SECRET_KEY`; keep `.env` safe.
 
@@ -234,19 +231,89 @@ never strangers), set the client id and secret for each provider: see [docs/sign
 
 <br />
 
-Requirements: Node 22.18 or later (24 recommended), pnpm and PostgreSQL.
+Requirements: Node 22.18 or later (24 recommended) and pnpm.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # set DATABASE_URL and TEAM_SECRET_KEY
-createdb devr
+cp .env.example .env.local
 pnpm run dev
 ```
 
-Open the app and the setup page walks you through the rest. See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run
-before a pull request.
+PostgreSQL is optional:
+
+- **With it** (accounts, shared projects, publishing): `createdb devr`, then set `DATABASE_URL` and `TEAM_SECRET_KEY` in
+  `.env.local`. Open the app and the setup page walks you through the rest.
+- **Without it:** remove `DATABASE_URL` from `.env.local`. Devr runs in [solo mode](#solo-mode).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run before a pull request.
 
 </details>
+
+### Put it on a domain (HTTPS)
+
+For anything beyond your own computer, give Devr a domain and HTTPS. Browsers only run
+[in-browser previews](#previews-devr-sandboxes-or-in-browser) over HTTPS (or on `localhost`), and sign-in is only
+private over HTTPS.
+
+1. Point two names at your server, for example `devr.example.com` (Devr itself) and `apps.example.com` (the apps you
+   publish), and open ports 80 and 443. Keep 5173 and 8080 closed to the internet.
+2. **New install:** let the installer run [Caddy](https://caddyserver.com) in front, which gets and renews the
+   certificates by itself:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/devr-it/devr/main/install.sh | \
+     DEVR_URL=https://devr.example.com DEVR_APPS_URL=https://apps.example.com sh -s -- --with-https
+   ```
+
+   **Already installed:** set these in `.env`, then run `./install.sh --with-https`:
+
+   ```bash
+   STUDIO_URL=https://devr.example.com
+   APP_HOST_URL=https://apps.example.com
+   ALLOWED_HOSTS=devr.example.com
+   PUBLIC_HOST=devr.example.com
+   ```
+
+**Already have a reverse proxy?** Leave out `--with-https` and send the two names to ports 5173 and 8080. It must pass
+on the original `Host` header and set `X-Forwarded-Proto`. With your own Caddy that is all of it:
+
+```caddyfile
+devr.example.com {
+	reverse_proxy localhost:5173
+}
+
+apps.example.com {
+	reverse_proxy localhost:8080
+}
+```
+
+To give every published app its own address (`orders.apps.example.com`), which keeps apps from different people apart,
+see [Give each app its own address](TEAM_MODE.md#give-each-app-its-own-address).
+
+### Previews: Devr Sandboxes or in-browser
+
+While you build, the app runs in one of two places:
+
+|                | In-browser (default)                                                   | Devr Sandboxes                                            |
+| -------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
+| Where it runs  | Inside each person's browser tab                                       | In its own container on a Linux server you control        |
+| Setup          | None, but Devr must be open over HTTPS or on `localhost`               | Run the sandbox runner: [docs/sandboxes.md](docs/sandboxes.md) |
+| What it runs   | JavaScript and Node                                                    | Any stack: Node, Python, Postgres                         |
+| Browsers       | A recent Chrome, Edge or Firefox                                       | Any                                                       |
+| Needs          | Access to StackBlitz's servers; see its [terms](https://webcontainers.io/enterprise) for commercial use | `SANDBOX_RUNNER_URL`, `SANDBOX_RUNNER_SECRET` and team mode |
+
+Devr uses sandboxes as soon as both variables are set, and in-browser previews otherwise.
+
+### Solo mode
+
+Without `DATABASE_URL`, Devr runs for one person: no accounts and no setup page. Projects stay in your browser's
+storage, AI keys come from `.env.local` or Settings, and previews are in-browser. Sharing, publishing, email and Devr
+Sandboxes need a database. Solo mode has no sign-in, so run it only on your own computer.
+
+### Update
+
+With Docker: `git pull && docker compose up -d --build`. From source: `git pull && pnpm install && pnpm run build`, then
+restart. Your projects, accounts and settings stay.
 
 <br />
 
@@ -296,7 +363,6 @@ Contributions are welcome, from typo fixes to new hosting providers.
 - 📖 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and issues labelled
   [`good first issue`](https://github.com/devr-it/devr/labels/good%20first%20issue).
 - 💬 Ideas and questions go in [Discussions](https://github.com/devr-it/devr/discussions).
-- 🗺️ See where we're heading in the [Roadmap](docs/ROADMAP.md).
 - 🛡️ Report security problems privately as described in [SECURITY.md](SECURITY.md).
 - 🤗 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 

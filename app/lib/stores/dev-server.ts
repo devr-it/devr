@@ -61,6 +61,17 @@ export function noteProcessExit(processId: string, exitCode: number) {
   }
 }
 
+/** The process is being stopped on purpose, so its end is not a crash to recover from. */
+export function noteProcessStopped(processId: string) {
+  for (const key of ['run', 'install'] as const) {
+    const record = devProcesses.get()[key];
+
+    if (record?.processId === processId && record.exitCode === undefined) {
+      devProcesses.setKey(key, { ...record, stopped: true });
+    }
+  }
+}
+
 /** A new project (or chat) starts with no processes. */
 export function resetDevProcesses() {
   pending.clear();

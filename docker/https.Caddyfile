@@ -1,0 +1,10 @@
+# HTTPS in front of Devr, used by the "https-proxy" service in docker-compose.yaml (profile "https").
+# The addresses come from .env: the Studio's STUDIO_URL and the published apps' APP_HOST_URL.
+
+{$STUDIO_URL} {
+	reverse_proxy studio:5173
+}
+
+{$APP_HOST_URL} {
+	reverse_proxy apphost:8080
+}

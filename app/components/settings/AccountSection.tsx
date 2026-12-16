@@ -22,6 +22,7 @@ import { profileStore, updateProfile } from '~/lib/stores/profile';
 import { NAME_MAX_LENGTH, normalizeDisplayName, validateDisplayName } from '~/lib/team/account';
 import { isAdminRole, isOwnerRole } from '~/lib/team/roles';
 import type { SettingsAccount } from '~/routes/settings';
+import { userMessage } from '~/utils/userMessage';
 
 async function errorFrom(response: Response, fallback: string) {
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -187,7 +188,7 @@ function TeamAccount({ account }: { account: SettingsAccount }) {
       notify.success('Photo updated');
       void revalidator.revalidate();
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Your photo could not be saved.');
+      notify.error(userMessage(error, 'Your photo could not be saved.'));
     } finally {
       setPhotoBusy(false);
     }
@@ -272,7 +273,7 @@ function LocalAccount() {
       updateProfile({ avatar: await blobToDataUrl(await resizePhoto(file)) });
       notify.success('Photo updated');
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Your photo could not be saved.');
+      notify.error(userMessage(error, 'Your photo could not be saved.'));
     } finally {
       setPhotoBusy(false);
     }

@@ -376,7 +376,9 @@ describe.skipIf(!url)('account email (Postgres)', () => {
     } as never);
     await teamAction({
       request: post('/team', { intent: 'disable', memberId: someone.id }),
-      context: context(admin),
+
+      // They are an admin now, so only the owner can remove them.
+      context: context({ ...admin, role: 'owner' }),
       params: {},
     } as never);
     await settle();

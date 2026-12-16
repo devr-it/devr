@@ -16,6 +16,7 @@ describe('sandbox calls from the browser', () => {
       stream: true,
     });
     expect(sandboxCall('POST', 'start')).toEqual({ target: '/start', needed: 'edit', stream: false });
+    expect(sandboxCall('POST', 'touch')).toEqual({ target: '/touch', needed: 'view', stream: false });
     expect(sandboxCall('GET', 'status')).toEqual({ target: '', needed: 'view', stream: false });
     expect(sandboxCall('POST', 'preview-link')).toMatchObject({ target: '/preview-link', needed: 'view' });
   });

@@ -28,7 +28,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     return json({ error: 'Sign in required' }, 401);
   }
 
-  const admin = isAdminRole(user.role);
+  // Devr Cloud sends email from the platform: how it is sent is Devr's to manage, not the customer's.
+  const admin = isAdminRole(user.role) && editionName(env) !== 'cloud';
 
   const { preferences, recent } = await withSql(env, async (sql) => ({
     preferences: await getPreferences(sql, user.id),
@@ -77,7 +78,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
   }
 
   if (body.intent === 'test') {
-    if (!isAdminRole(user.role)) {
+    if (!isAdminRole(user.role) || editionName(env) === 'cloud') {
       return json({ error: 'Only admins can send a test email.' }, 403);
     }
 
@@ -107,7 +108,12 @@ export async function action({ request, context }: ActionFunctionArgs) {
     const result = await sendEmail(mail, {
       kind: 'test',
       to: user.email,
-      ...testEmail({ name: user.name, transport: status.label, from: status.from }),
+      ...testEmail({
+        name: user.name,
+        transport: status.label,
+        from: status.from,
+        studioUrl: emailBaseUrl(env, request),
+      }),
       dedupeKey: `test:${user.id}:${Date.now()}`,
     });
 

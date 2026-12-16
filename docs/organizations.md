@@ -2,8 +2,9 @@
 
 Every row of customer data in Devr belongs to exactly one **organization**. People see and change only their own organization's data. Postgres enforces this with row-level security on every table, so a forgotten `where` clause cannot leak another organization's rows.
 
-- **Community** has one organization, `default`. First-run setup (`/setup`) creates its owner, and invitations add people. Nothing changes for an existing Community server.
-- **Devr Cloud** (`DEVR_EDITION=cloud`, the hosted service) lets anyone sign up, and each signup creates a **new organization** that the person owns. Invitations still add people to the inviter's organization. Its own code and notes are not part of this repository.
+**On your own server there is one organization**, `default`, and nothing to set up. First-run setup (`/setup`) creates its owner, and invitations add people. The rest of this page is for people who work on Devr's code or want to know how the data is kept apart.
+
+The hosted Devr Cloud runs the same code with one organization per customer, so every rule below holds with one organization or thousands.
 
 ## The model
 
@@ -26,7 +27,7 @@ New organizations are named after their owner ("Sara's team"). The owner can ren
    ```
 
    Global tables (below) have only the system half. Two of them are also readable by everyone (`devr_read_v1`, `for select using (true)`).
-3. **Every Studio connection runs as the role `devr_tenant`.** The role is `NOLOGIN` and does not bypass RLS. It is granted to the login role, and each connection switches to it with the startup parameter `role`. This matters because a superuser or table owner would otherwise skip RLS, even forced RLS. The migration creates the role when it can (it needs `CREATEROLE`). The **Cloud edition refuses to start** if RLS cannot be enforced. Community logs an error and keeps working.
+3. **Every Studio connection runs as the role `devr_tenant`.** The role is `NOLOGIN` and does not bypass RLS. It is granted to the login role, and each connection switches to it with the startup parameter `role`. This matters because a superuser or table owner would otherwise skip RLS, even forced RLS. The migration creates the role when it can (it needs `CREATEROLE`). If RLS cannot be enforced, your server logs an error and keeps working.
 4. **The organization comes from the request.** `workers/app.ts` resolves the signed-in person first (on the system path, `auth.session`). It then runs the whole request inside `inOrg(user.orgId)` (`app/lib/.server/team/tenant.ts`, an `AsyncLocalStorage`). `withSql` opens each connection with `devr.org_id` set to that organization, and `devr.system` off. A request without a signed-in person has **no organization**: every tenant table reads as empty and refuses writes (fail closed).
 5. **Published apps** (`apphost/`) find the app's organization from its host name or slug on the system path. They serve the app on a connection pool fenced to that organization (`apphost/tenancy.mjs`, one small pool per organization, least recently used ones closed). **Background jobs** (`worker/`) claim jobs on the system path. Each job then runs in its own organization (`devr_jobs.org_id`).
 6. **Caches are per organization**: workspace keys, connectors, MCP servers, the conversation-context cache and the error log buffer.
@@ -53,7 +54,7 @@ The system path sets `devr.system = 'on'`. Every use names a reason from `SYSTEM
 | `app/lib/.server/team/auth.ts` | `auth.setup` | First-run setup: creates the first owner, in `default`. |
 | `app/lib/.server/team/forgot-password.ts` | `auth.reset` | "Forgot password?" requests and their limits. |
 | `app/lib/.server/team/workspace-keys.ts` | `auth.setup` | "Does this server have an owner yet?" for first-run setup. |
-| `app/lib/.server/team/oauth-signin.ts` | `auth.oauth` | Continue with Google / GitHub: matches the provider account to a person, joins an invitation, or (Cloud signup) creates the organization. |
+| `app/lib/.server/team/oauth-signin.ts` | `auth.oauth` | Continue with Google / GitHub: matches the provider account to a person, joins an invitation, or (hosted signup) creates the organization. |
 | `app/routes/auth.$provider.ts` | `auth.oauth` | The signing key for the OAuth flow cookie. |
 | `app/routes/auth.$provider.callback.tsx` | `auth.oauth` | The OAuth throttle and the flow cookie's signing key. |
 | `app/lib/.server/email/index.ts` | `email.outbox` | Delivers queued email for every organization. |
@@ -106,7 +107,7 @@ Outside the Studio, with the same database settings:
 | `ai_usage`, `member_ai_keys`, `member_ai_limits` | AI spend, people's own keys, per-person limits. | |
 | `email_outbox` | Queued and sent email. | dedupe key **per organization** (was global) |
 | `email_preferences` | Per-person email choices. | |
-| `email_verifications` | Cloud signup: email verification links (hashed). | token hash across Devr |
+| `email_verifications` | Email verification links of the hosted signup (hashed); empty on your own server. | token hash across Devr |
 
 ### Global tables (no organization's data; system path only)
 
@@ -119,7 +120,7 @@ Outside the Studio, with the same database settings:
 
 ## The migration
 
-It runs on every start, inside `ensureSchema`'s transaction and advisory lock (`app/lib/.server/team/sql.ts`, `org-schema.ts`). It is **idempotent** and **never drops data**:
+You don't run anything: it runs on every start, inside `ensureSchema`'s transaction and advisory lock (`app/lib/.server/team/sql.ts`, `org-schema.ts`). It is **idempotent** and **never drops data**:
 
 1. Creates `organizations` and `org_members`. Inserts the organization `default`, named after the current owner if there is one. Backfills `org_members` from `team_users`.
 2. Adds `org_id` to every tenant table with the constant default `'default'`. On Postgres 11 and later this is a metadata-only change, with no table rewrite. It then switches the default to the connection's organization, and creates the `org_id` index.
@@ -131,7 +132,7 @@ Each step checks the catalog first, so a second run changes nothing and takes no
 
 The first deploy takes short `ACCESS EXCLUSIVE` locks while it alters each table. It also builds the `org_id` indexes and the new unique indexes (`team_projects`, `team_library`, `email_outbox`) inside the transaction, not `CONCURRENTLY`. On a large `team_project_snapshots`, `app_records` or `ai_usage` table this can take some seconds, and requests wait for it. Plan the first deploy for a quiet moment.
 
-**Order of the deploy:** the Studio migrates. The app host and the worker check at startup whether `devr_tenant` exists, and use it from then on. Restart (redeploy) them after the Studio's first start on the new version. Until then they keep working on their login role without RLS, as before.
+**Order of the update:** the Studio migrates (`docker compose up -d --build` restarts everything, so this takes care of itself). The app host and the worker check at startup whether `devr_tenant` exists, and use it from then on. Restart (redeploy) them after the Studio's first start on the new version. Until then they keep working on their login role without RLS, as before.
 
 ## Tests
 

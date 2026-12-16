@@ -10,11 +10,17 @@ import { progressReporter } from '~/lib/.server/chat/progress';
 import { requestTimeout, retryNotice, stepLimit } from '~/lib/.server/chat/run-limits';
 import { createSkillTools } from '~/lib/.server/chat/skill-tool';
 import { readSoloLibrary, soloLibraryPrompt } from '~/lib/.server/chat/solo-library';
-import { budgetPauseResponse, budgetReachedError, pickedModelError } from '~/lib/.server/chat/spend-guard';
+import {
+  budgetPauseResponse,
+  budgetReachedError,
+  viewOnlyError,
+  pickedModelError,
+} from '~/lib/.server/chat/spend-guard';
 import {
   loadLibraryGuidance,
   loadSkillCandidates,
   loadSkillInstructions,
+  isViewOnly,
   usageProjectFor,
 } from '~/lib/.server/chat/team-data';
 import { builtInToolCallAnnotation, combineTools, disabledToolNames, webToolNames } from '~/lib/.server/chat/tool-set';
@@ -26,7 +32,7 @@ import { MAX_RESPONSE_SEGMENTS, type FileMap } from '~/lib/.server/llm/constants
 import * as contextTrim from '~/lib/.server/llm/context-optimization';
 import * as toolInputRepair from '~/lib/.server/llm/project-tool-input';
 import * as webPrompt from '~/lib/.server/llm/prompt-web-tools';
-import { applyModel, describeRoute, planRoute } from '~/lib/.server/llm/router';
+import { applyModel, describeRoute, forceAutoModel, planRoute } from '~/lib/.server/llm/router';
 import { routingEnv } from '~/lib/.server/llm/routing';
 import { getFilePaths } from '~/lib/.server/llm/select-context';
 import { createSpendMeter } from '~/lib/.server/llm/spend-meter';
@@ -85,6 +91,10 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
   const teamEnv = getTeamEnv(context);
   const teamUser = isTeamModeConfigured(teamEnv) ? (context.teamUser ?? undefined) : undefined;
 
+  if (teamUser && (await isViewOnly(teamEnv, teamUser, body.projectId))) {
+    return apiErrors.toApiErrorResponse(viewOnlyError());
+  }
+
   // Signed-in members of a server with Devr Sandboxes build inside a sandbox, like the Studio does.
   const runtime =
     teamUser && sandboxConfig(teamEnv as unknown as Record<string, string | undefined>) ? 'sandbox' : 'browser';
@@ -99,7 +109,10 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
     return apiErrors.toApiErrorResponse(keys);
   }
 
-  const { memberAi, keyUse, ownKeys, apiKeys } = keys;
+  const { memberAi, keyUse, ownKeys, apiKeys, platformOnly } = keys;
+
+  // Where the platform picks the model, a model or service named by the client is ignored.
+  const incoming = platformOnly ? forceAutoModel(turn.messages) : turn.messages;
   const priorBuild = buildSpendFromMessages(turn.messages);
 
   const { spend, spent, block } = await checkSpending({
@@ -140,7 +153,7 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
   requestTimer.mark('skills');
 
   const route = await planRoute({
-    messages: turn.messages,
+    messages: incoming,
     chatMode,
     autoFixAttempt: body.autoFixAttempt,
     starterBuild: starterBuild.status !== 'inactive',
@@ -156,7 +169,7 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
   requestTimer.mark('route');
 
   // Auto markers are rewritten so everything downstream sees a real model and service.
-  const messages = route.main ? applyModel(turn.messages, route.main.model, route.main.provider) : turn.messages;
+  const messages = route.main ? applyModel(incoming, route.main.model, route.main.provider) : incoming;
 
   // Side work (summary, picking files) uses the small model when it is on the same service.
   const sideModel = route.fast && route.fast.provider === route.main?.provider ? route.fast.model : undefined;
@@ -180,7 +193,9 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
   /* ---------- metering ---------- */
 
   // Faster builds (opt-in in Settings): fast mode on a model that offers it, at its premium price.
-  const fastMode = body.fasterBuilds === true && fastModeMultiplier(mainCall.provider, mainCall.model) !== null;
+  const fastMode =
+    !platformOnly && body.fasterBuilds === true && fastModeMultiplier(mainCall.provider, mainCall.model) !== null;
+
   const mainTask = auto ? route.task : chatMode;
 
   const meter = createSpendMeter({
@@ -261,7 +276,8 @@ async function answerChatTurn({ context, request }: ChatRouteArgs) {
       execute: async ({ writer }) => {
         const progress = progressReporter(writer);
 
-        if (auto) {
+        // Where the platform picks the model, which one it picked is not shown.
+        if (auto && !platformOnly) {
           progress('route', 'complete', describeRoute(route));
         }
 

@@ -7,6 +7,7 @@ import { callStore } from '~/lib/persistence/db';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { timeLeft, type InfraView } from '~/lib/team/infra';
 import type { MigrationReview } from '~/lib/team/migration-safety';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Publish with own hosting: the first Publish gives the app its own code
@@ -202,7 +203,7 @@ export function OwnHostingPanel({
       if (found) {
         setReview(found);
       } else {
-        toast.error(error instanceof Error ? error.message : 'Could not publish. Try again.');
+        toast.error(userMessage(error, 'Could not publish. Try again.'));
       }
     } finally {
       setBusy(null);

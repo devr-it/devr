@@ -261,7 +261,7 @@ group('restoring a saved project', () => {
 
     await mcp.startRestoredProject({ ...plan, setupCommand: undefined }, pinNow());
 
-    expect(world.spawn.mock.calls).toStrictEqual([['/bin/jsh', ['-c', 'yarn dev']]]);
+    expect(world.spawn.mock.calls).toStrictEqual([['/bin/jsh', ['-c', 'yarn dev'], { purpose: 'run' }]]);
   });
 
   scenario.each([0, 6])('waits for a slow install before any start (install exits %i)', async (code) => {
@@ -682,6 +682,23 @@ group('bridge lifetime', () => {
     history.chatId.set('chat-two');
 
     await expect(bridge.callTool('project_list_paths', {})).rejects.toThrow(/active project changed/);
+  });
+
+  scenario('still records how an install ended after the chat moved on', async () => {
+    const install = scripted('added 1 package\n');
+    nextSpawns(install);
+
+    const bridge = await mcp.createProjectMcpBridge();
+    const running = bridge.callTool('project_run_command', { command: 'npm install', purpose: 'install' });
+    running.catch(() => undefined);
+    await vi.waitFor(() => expect(devServer.devProcesses.get().install).toBeDefined());
+
+    history.chatId.set('chat-two');
+    install.finish(0);
+    await vi.waitFor(() => expect(devServer.devProcesses.get().install?.exitCode).toBe(0));
+
+    await running.catch(() => undefined);
+    await bridge.close();
   });
 
   scenario('kills a process that was spawned just as the project changed', async () => {

@@ -88,25 +88,35 @@ describe('preview boot status', () => {
 });
 
 describe('boot watchdog', () => {
-  const retried = new Set<string>();
+  const waiting = { previewReady: false, run, attempts: 0 };
+  const after = (ms: number) => run.startedAt + ms;
 
-  it('retries a dev server that has not shown the app after 45 seconds, once', () => {
-    expect(shouldRetryBoot({ previewReady: false, run, retried, now: run.startedAt + BOOT_WATCHDOG_MS - 1 })).toBe(
-      false,
-    );
-    expect(shouldRetryBoot({ previewReady: false, run, retried, now: run.startedAt + BOOT_WATCHDOG_MS })).toBe(true);
-    expect(
-      shouldRetryBoot({ previewReady: false, run, retried: new Set(['dev']), now: run.startedAt + BOOT_WATCHDOG_MS }),
-    ).toBe(false);
+  it('starts a dev server again that has not shown the app after 45 seconds, then ever more seldom', () => {
+    expect(shouldRetryBoot({ ...waiting, now: after(BOOT_WATCHDOG_MS - 1) })).toBe(false);
+    expect(shouldRetryBoot({ ...waiting, now: after(BOOT_WATCHDOG_MS) })).toBe(true);
+
+    expect(shouldRetryBoot({ ...waiting, attempts: 1, now: after(BOOT_WATCHDOG_MS) })).toBe(false);
+    expect(shouldRetryBoot({ ...waiting, attempts: 1, now: after(2 * BOOT_WATCHDOG_MS) })).toBe(true);
+
+    // It never gives up: at most five minutes pass between two tries.
+    expect(shouldRetryBoot({ ...waiting, attempts: 50, now: after(5 * 60_000) })).toBe(true);
   });
 
-  it('retries a crashed dev server, but not while installing or once the app is live', () => {
+  it('starts a crashed dev server again, but not while installing or once the app is live', () => {
     const crashed = { ...run, exitCode: 1 };
-    expect(shouldRetryBoot({ previewReady: false, run: crashed, retried, now: run.startedAt + 3000 })).toBe(true);
-    expect(shouldRetryBoot({ previewReady: false, run, install, retried, now: run.startedAt + BOOT_WATCHDOG_MS })).toBe(
-      false,
-    );
-    expect(shouldRetryBoot({ previewReady: true, run, retried, now: run.startedAt + BOOT_WATCHDOG_MS })).toBe(false);
-    expect(shouldRetryBoot({ previewReady: false, retried, now: 999_999 })).toBe(false);
+    expect(shouldRetryBoot({ ...waiting, run: crashed, now: after(3000) })).toBe(true);
+    expect(shouldRetryBoot({ ...waiting, run: crashed, attempts: 3, now: after(3000) })).toBe(false);
+    expect(shouldRetryBoot({ ...waiting, install, now: after(BOOT_WATCHDOG_MS) })).toBe(false);
+    expect(shouldRetryBoot({ ...waiting, previewReady: true, now: after(BOOT_WATCHDOG_MS) })).toBe(false);
+    expect(shouldRetryBoot({ previewReady: false, attempts: 0, now: 999_999 })).toBe(false);
+  });
+
+  it('leaves a server alone that was stopped on purpose', () => {
+    const stopped = { ...run, exitCode: 143, stopped: true };
+    expect(shouldRetryBoot({ ...waiting, run: stopped, now: after(60 * 60_000) })).toBe(false);
+    expect(bootStatus({ ...base, run: { ...stopped, output: '' } })).toEqual({
+      kind: 'failed',
+      line: 'The app was stopped.',
+    });
   });
 });

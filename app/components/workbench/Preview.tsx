@@ -21,8 +21,10 @@ import { openAtSize, WINDOW_SIZES, type WindowSize } from './preview-window';
 import { usePreviewMessages } from './usePreviewMessages';
 import { useVisualEditor } from './useVisualEditor';
 import { IconButton } from '~/components/ui/IconButton';
+import { useCanEdit, useCanRun } from '~/lib/hooks/useCanEdit';
 import { appTest, runAppTest } from '~/lib/stores/app-test';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import { previewReloads } from '~/lib/stores/sandbox';
 import { streamingState } from '~/lib/stores/streaming';
 import { workbenchStore } from '~/lib/stores/workbench';
 
@@ -55,6 +57,19 @@ function SettingToggle(props: {
   );
 }
 
+/** For someone who may not start the project: its app shows only while an editor has it running. */
+function ViewerWaiting() {
+  return (
+    <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <span className="i-ph:app-window text-3xl text-devr-elements-textTertiary" aria-hidden="true" />
+      <div className="text-sm font-medium text-devr-elements-textPrimary">The app isn’t running right now</div>
+      <div className="max-w-xs text-xs text-devr-elements-textSecondary">
+        It runs while someone who can edit has the project open. Reload this page then to see it.
+      </div>
+    </div>
+  );
+}
+
 /** Toolbar cluster layout, shared by the left and right button groups. */
 const TOOL_GROUP = 'flex items-center gap-2';
 
@@ -73,6 +88,10 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
   const mobileUrl = useStore(expoUrlAtom);
   const test = useStore(appTest);
 
+  // Viewers use the app; sending areas to the chat, testing for fixes and direct edits are for editors.
+  const canEdit = useCanEdit();
+  const canRun = useCanRun();
+
   // Which server is shown: the person's pick while it runs, otherwise the lowest port.
   const [pickedPort, setPickedPort] = useState<number | null>(null);
   const [portMenuOpen, setPortMenuOpen] = useState(false);
@@ -88,6 +107,9 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
     setFrameUrl(baseUrl);
     setTypedPath('/');
   }, [baseUrl]);
+
+  // Shown over the frame until the page in it has loaded (a first compile can take a while).
+  const [loadedUrl, setLoadedUrl] = useState<string | undefined>(undefined);
 
   const [paused, setPaused] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -122,6 +144,9 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
       frame.src = frame.src;
     }
   };
+
+  // The page in the frame has to load again: its link had run out, or its server came back.
+  useEffect(() => previewReloads.listen(reload), []);
 
   const flipFullscreen = () => {
     const root = rootRef.current;
@@ -181,6 +206,7 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
       ref={frameRef}
       title="preview"
       src={frameUrl}
+      onLoad={() => setLoadedUrl(frameUrl)}
       sandbox={PREVIEW_SANDBOX}
       allow={PREVIEW_ALLOW}
       className={
@@ -205,13 +231,15 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
             glyph={['i-ph:play', 'i-ph:pause']}
             label={['Resume Preview', 'Pause Preview']}
           />
-          <SettingToggle
-            highlight
-            on={selecting}
-            flip={() => setSelecting(!selecting)}
-            glyph="i-ph:selection"
-            label="Select an area to send to the chat"
-          />
+          {canEdit ? (
+            <SettingToggle
+              highlight
+              on={selecting}
+              flip={() => setSelecting(!selecting)}
+              glyph="i-ph:selection"
+              label="Select an area to send to the chat"
+            />
+          ) : null}
         </div>
 
         <div className="flex flex-grow items-center gap-1 rounded-full border border-devr-elements-borderColor bg-devr-elements-preview-addressBar-background px-1 py-1 text-sm text-devr-elements-preview-addressBar-text hover:bg-devr-elements-preview-addressBar-backgroundHover focus-within:bg-devr-elements-preview-addressBar-backgroundActive focus-within:text-devr-elements-preview-addressBar-textActive focus-within-border-devr-elements-borderColorActive hover:focus-within:bg-devr-elements-preview-addressBar-backgroundActive">
@@ -237,12 +265,14 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
         </div>
 
         <div className={TOOL_GROUP}>
-          <IconButton
-            icon={testing ? 'i-svg-spinners:90-ring-with-bg' : 'i-ph:check-square-offset'}
-            onClick={runAppTest}
-            disabled={!active || testing}
-            title="Test the app: click through pages, buttons and forms"
-          />
+          {canEdit ? (
+            <IconButton
+              icon={testing ? 'i-svg-spinners:90-ring-with-bg' : 'i-ph:check-square-offset'}
+              onClick={runAppTest}
+              disabled={!active || testing}
+              title="Test the app: click through pages, buttons and forms"
+            />
+          ) : null}
           <SettingToggle
             on={deviceMode}
             flip={() => setDeviceMode(!deviceMode)}
@@ -267,21 +297,23 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
               />
             </>
           ) : null}
-          <button
-            type="button"
-            onClick={visual.toggleEditMode}
-            disabled={!active}
-            aria-pressed={visual.editMode}
-            title={visual.editMode ? 'Stop editing (changes are saved)' : 'Edit the app directly: click any element'}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${
-              visual.editMode
-                ? 'bg-accent-500 text-onaccent'
-                : 'bg-transparent text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-3 hover:text-devr-elements-textPrimary'
-            }`}
-          >
-            <span className="i-ph:cursor-click text-sm" />
-            {visual.editMode ? 'Done' : 'Edit'}
-          </button>
+          {canEdit ? (
+            <button
+              type="button"
+              onClick={visual.toggleEditMode}
+              disabled={!active}
+              aria-pressed={visual.editMode}
+              title={visual.editMode ? 'Stop editing (changes are saved)' : 'Edit the app directly: click any element'}
+              className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+                visual.editMode
+                  ? 'bg-accent-500 text-onaccent'
+                  : 'bg-transparent text-devr-elements-textSecondary hover:bg-devr-elements-background-depth-3 hover:text-devr-elements-textPrimary'
+              }`}
+            >
+              <span className="i-ph:cursor-click text-sm" />
+              {visual.editMode ? 'Done' : 'Edit'}
+            </button>
+          ) : null}
           <SettingToggle
             on={fullscreen}
             flip={flipFullscreen}
@@ -320,7 +352,9 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
               : undefined,
           }}
         >
-          {!active ? (
+          {!active && !canRun ? (
+            <ViewerWaiting />
+          ) : !active ? (
             <PreviewWaiting building={building} hasFiles={hasFiles} />
           ) : paused ? (
             <p className="m-0 flex w-full h-full items-center justify-center text-sm text-devr-elements-textSecondary">
@@ -335,6 +369,15 @@ export const Preview = memo(({ setSelectedElement }: PreviewProps) => {
               ) : (
                 frame()
               )}
+              {frameUrl && loadedUrl !== frameUrl ? (
+                <div
+                  role="status"
+                  className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-devr-elements-borderColor bg-devr-elements-background-depth-1 px-3 py-1 text-xs text-devr-elements-textSecondary"
+                >
+                  <span className="i-svg-spinners:90-ring-with-bg text-sm" aria-hidden="true" />
+                  Opening your app…
+                </div>
+              ) : null}
               <ScreenshotSelector
                 isSelectionMode={selecting}
                 setIsSelectionMode={setSelecting}

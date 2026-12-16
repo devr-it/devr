@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { askForSkills, chatTask, clearSkillMemo, pickSkills, skillPickPrompt } from './router';
+import { askForSkills, chatTask, clearSkillMemo, forceAutoModel, pickSkills, skillPickPrompt } from './router';
 import type { ModelChoice } from './routing';
 import { AUTO_CONTINUE_FLAG } from '~/lib/common/agentLoop';
 import type { SkillCandidate } from '~/lib/team/skill-catalogue';
@@ -108,5 +108,29 @@ describe('picking skills up front', () => {
 
   it('leaves the stack line out when there is none', () => {
     expect(skillPickPrompt('Build a shop', '1. A')).not.toContain('Project stack');
+  });
+});
+
+describe('forceAutoModel', () => {
+  it('turns any model and service a person message names into Auto, and leaves the rest alone', () => {
+    const messages = [
+      {
+        id: 'a',
+        role: 'user',
+        parts: [{ type: 'text', text: '[Model: claude-opus-5-5]\n\n[Provider: OpenAI]\n\nBuild it' }],
+      },
+      { id: 'b', role: 'assistant', parts: [{ type: 'text', text: '[Model: kept]\n\nDone' }] },
+      { id: 'c', role: 'user', parts: [{ type: 'text', text: 'No marker here' }] },
+      { id: 'd', role: 'user', parts: [{ type: 'text', text: '[Model: auto-fast]\n\nQuick one' }] },
+    ] as unknown as UIMessage[];
+
+    const texts = forceAutoModel(messages).map((message) => (message.parts[0] as { text: string }).text);
+
+    expect(texts).toEqual([
+      '[Model: auto]\n\nBuild it',
+      '[Model: kept]\n\nDone',
+      'No marker here',
+      '[Model: auto]\n\nQuick one',
+    ]);
   });
 });

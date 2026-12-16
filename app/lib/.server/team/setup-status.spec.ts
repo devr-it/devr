@@ -1,3 +1,4 @@
+import { CLOUD_CODE_PRESENT } from '@devr/cloud/present';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -58,7 +59,7 @@ describe('setup status', () => {
     expect(await getSetupStatus(env)).toMatchObject({ hasAiKey: true, aiPerPerson: true });
   });
 
-  it('Devr Cloud: AI is always included, never personal', async () => {
+  it.skipIf(!CLOUD_CODE_PRESENT)('Devr Cloud: AI is always included, never personal', async () => {
     rows.perPerson = true;
     expect(await getSetupStatus({ ...env, DEVR_EDITION: 'cloud' })).toEqual({
       hasAdmin: true,

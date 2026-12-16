@@ -4,6 +4,7 @@ import { GitHubTokenForm } from './GitHubTokenForm';
 import { inputClass, primaryButton, secondaryButton } from '~/components/settings/ui';
 import { findRepositories, listBranches, listRepositories, type GitHubBranch, type GitHubRepo } from '~/lib/github/api';
 import { githubConnection } from '~/lib/github/connection';
+import { userMessage } from '~/utils/userMessage';
 
 function age(date: string | null) {
   if (!date) {
@@ -100,7 +101,8 @@ export function RepositoryPicker({ onClone }: { onClone: (url: string) => void }
     setList({ repos: null, error: '' });
     listRepositories(token).then(
       (found) => setList({ repos: found, error: '' }),
-      (failure: Error) => setList({ repos: null, error: failure.message }),
+      (failure: unknown) =>
+        setList({ repos: null, error: userMessage(failure, 'Your repositories could not be loaded.', 'GitHub') }),
     );
   }, [token]);
 

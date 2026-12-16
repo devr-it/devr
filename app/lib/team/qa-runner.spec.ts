@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { QaCheck, QaPlan } from './qa-plan';
 import { QaCommandError, QaPageChangedError, QaTimeoutError, type QaArgs, type QaCommand } from './qa-protocol';
-import { DATA_NOT_PROTECTED_NOTE, describeStep, runQaPlan, type QaDriver } from './qa-runner';
+import { qaEvidence } from './qa-report';
+import { BROWSER_DIALOG_NOTE, DATA_NOT_PROTECTED_NOTE, describeStep, runQaPlan, type QaDriver } from './qa-runner';
 
 /*
  * A fake app: a list of items on one page, a form that adds them, and knobs
@@ -11,6 +12,9 @@ function fakeApp(
   options: {
     saves?: 'server' | 'browser' | 'nowhere';
     crashOnSubmit?: boolean;
+
+    /** Deleting asks with the browser's own confirm(). */
+    browserConfirm?: boolean;
     wide?: number;
     hang?: QaCommand;
     missing?: string[];
@@ -36,6 +40,7 @@ function fakeApp(
     failed: [] as string[],
     writes: [] as string[],
     storage: [] as string[],
+    dialogs: [] as string[],
   };
 
   const calls: string[] = [];
@@ -78,6 +83,10 @@ function fakeApp(
           }
 
           if (/Delete/.test(String(args.name))) {
+            if (options.browserConfirm) {
+              log.dialogs.push('confirm: Delete this item?');
+            }
+
             items = items.filter((item) => !item.includes(String(args.near)));
           }
 
@@ -189,6 +198,16 @@ describe('QA runner', () => {
       step: 'Check it was saved by the server',
       observed: expect.stringContaining('only in this browser (localStorage: items)'),
     });
+  });
+
+  it('fails a flow that works but asks through the browser’s own dialog', async () => {
+    const { driver } = fakeApp({ browserConfirm: true });
+    const report = await runQaPlan(plan(flow), driver, { files: {} });
+    const [result] = report.results;
+
+    expect(result).toMatchObject({ status: 'failed', note: BROWSER_DIALOG_NOTE });
+    expect(result.evidence?.observed).toContain('confirm: Delete this item?');
+    expect(qaEvidence(report)).toContain('own pop-up');
   });
 
   it('fails when the item is gone after a reload', async () => {

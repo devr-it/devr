@@ -9,9 +9,18 @@ import * as saveQueues from './chatSaveQueue';
 import * as storage from './db';
 import type { ChatDatabase, IChatMetadata } from './db';
 import { getMessageAnnotations, getMessageText, hasMessageFlag, type AnyMessage } from './messageMigration';
+import { renameOldFiles } from './old-names';
 import type { Snapshot } from './types';
 import { projectRuntime as containerReady } from '~/lib/project-runtime';
 import { markWorkspaceUsed as noteContainerInUse } from '~/lib/project-runtime/workspace-usage';
+import {
+  canEditProject,
+  canEditProjectId,
+  projectAccess,
+  sharedSandbox,
+  showAccessFor,
+  type ProjectAccess,
+} from '~/lib/stores/collab';
 import type { FileMap } from '~/lib/stores/files';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
 import { chatToMarkdown, titleFromMessage } from '~/lib/team/documents';
@@ -20,6 +29,7 @@ import * as constants from '~/utils/constants';
 import { downloadBlob as saveFile } from '~/utils/downloadBlob';
 import { eventLogger as events } from '~/utils/logger';
 import type { ProjectCommands as SetupCommands } from '~/utils/projectCommands';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * The chat on screen and its storage. This hook loads a saved chat when the
@@ -38,10 +48,14 @@ export type ChatHistoryItem = Record<'id' | 'timestamp', string> & {
 
   /** Team mode: who created the project. */
   ownerName?: string;
+  ownerId?: string;
+
+  /** Team mode: what the signed-in person may do with it. */
+  access?: ProjectAccess;
 };
 
 /** One row of the sidebar's chat list; `useRecordId` links by record id instead of url id. */
-export type ChatHistoryEntry = Pick<ChatHistoryItem, 'id' | 'timestamp' | 'ownerName'> &
+export type ChatHistoryEntry = Pick<ChatHistoryItem, 'id' | 'timestamp' | 'ownerName' | 'ownerId' | 'access'> &
   Record<'urlId' | 'description', string> & { useRecordId?: boolean };
 
 const FALLBACK_TITLE = 'Untitled chat';
@@ -98,7 +112,10 @@ export const description = store<string | undefined>(undefined);
 export const chatMetadata = store<IChatMetadata | undefined>(undefined);
 
 // Per-project state (previews, terminals, ...) is keyed by this counter and starts afresh on a chat change.
-chatId.listen(() => workbench.projectGeneration.set(workbench.projectGeneration.get() + 1));
+chatId.listen((id) => {
+  showAccessFor(id);
+  workbench.projectGeneration.set(workbench.projectGeneration.get() + 1);
+});
 
 /*
  * All workbench resets and snapshot mounts are serialised through one queue,
@@ -116,9 +133,13 @@ function queueFileWork(work: () => Promise<void>): Promise<void> {
   return turn;
 }
 
+/** A viewer of a project in a shared sandbox: they read the saved files and never write to it or start it. */
+const onlyReads = (recordId: string) => sharedSandbox.get() && !canEditProjectId(recordId);
+
 /** Puts a snapshot's files into the container and the file store with a single mount. */
-function restoreSnapshotFiles(snapshot: Snapshot, stillWanted: () => boolean): Promise<void> {
-  const fileEntries = Object.entries(snapshot.files ?? {});
+function restoreSnapshotFiles(recordId: string, snapshot: Snapshot, stillWanted: () => boolean): Promise<void> {
+  const { files, removed } = renameOldFiles(snapshot.files ?? {});
+  const fileEntries = Object.entries(files);
 
   const nothingToRestore = !fileEntries.some(([, entry]) => Boolean(entry));
 
@@ -134,8 +155,15 @@ function restoreSnapshotFiles(snapshot: Snapshot, stillWanted: () => boolean): P
         const rebuilt = snapshots.buildSnapshotTree(fileEntries, container.workdir);
 
         // One mount for the whole tree is far quicker than writing files one at a time.
-        noteContainerInUse(container);
-        await container.mount(rebuilt.tree);
+        if (!onlyReads(recordId)) {
+          noteContainerInUse(container);
+          await container.mount(rebuilt.tree);
+
+          // A sandbox can still hold the files under their old names; left there, they would come back.
+          for (const path of removed) {
+            await container.fs.rm(path.replace(`${container.workdir}/`, ''), { force: true }).catch(() => undefined);
+          }
+        }
 
         if (stillWanted()) {
           workbench.files.set({ ...workbench.files.get(), ...rebuilt.restoredFiles });
@@ -333,7 +361,7 @@ async function presentChat(context: LoadContext, database: ChatDatabase, record:
        * (The old project was emptied above, under the previous id.)
        */
       chatId.set(record.id);
-      await restoreSnapshotFiles(snapshot, live);
+      await restoreSnapshotFiles(record.id, snapshot, live);
 
       if (!live()) {
         return;
@@ -342,7 +370,8 @@ async function presentChat(context: LoadContext, database: ChatDatabase, record:
   }
 
   const { visible, archived } = snapshots.prepareSnapshotMessages(messages, snapshot, range);
-  const restoredProject = bringBackFiles ? await snapshots.getRestoredProjectCommands(snapshot, visible) : undefined;
+  const restart = bringBackFiles && !onlyReads(record.id);
+  const restoredProject = restart ? await snapshots.getRestoredProjectCommands(snapshot, visible) : undefined;
 
   if (!live()) {
     return;
@@ -365,11 +394,10 @@ async function presentChat(context: LoadContext, database: ChatDatabase, record:
 async function recoverFromLoadFailure(context: LoadContext, failure: unknown) {
   const { tracker, setView, setReady } = context;
   const live = () => isLive(context);
-  const reason = failure instanceof Error ? failure.message : 'Unknown error';
 
   console.error(failure);
   events.error('Failed to load chat messages or snapshot', failure);
-  notify.error(`Failed to load chat: ${reason}`);
+  notify.error(`Failed to load chat: ${userMessage(failure, 'Open it again.')}`);
 
   try {
     await emptyWorkbench(context, false);
@@ -575,7 +603,8 @@ export function useChatHistory(options?: { loadHistory?: boolean }) {
   const storeMessageHistory = (messages: Message[], isStreaming = false): Promise<void> => {
     const belongsHere = tracker.alive && tracker.routeKey === routeKey;
 
-    if (!belongsHere) {
+    // A viewer's copy is never saved; the server would refuse it.
+    if (!belongsHere || !canEditProject(projectAccess.get())) {
       return Promise.resolve(undefined);
     }
 

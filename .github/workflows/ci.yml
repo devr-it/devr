@@ -109,6 +109,9 @@ jobs:
       DATABASE_URL: postgres://devr:devr@localhost:5432/devr_smoke
       DEVR_E2E_EXPECT_APPHOST: '1'
       DEVR_COMMIT: ${{ github.sha }}
+
+      # Help links to bug reports and docs only when the server knows its public repository.
+      DEVR_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
 
@@ -177,6 +180,10 @@ jobs:
           printf 'POSTGRES_PASSWORD=check\nTEAM_SECRET_KEY=check\nSTUDIO_PORT=5173\nAPPHOST_PORT=8080\n' > .env
           docker compose config --quiet
           docker compose config --services | sort | tr '\n' ' ' | grep -q 'apphost postgres studio worker'
+          printf 'STUDIO_URL=https://devr.example.com\nAPP_HOST_URL=https://apps.example.com\n' >> .env
+          docker compose --profile https config --quiet
+          docker run --rm -e STUDIO_URL=https://devr.example.com -e APP_HOST_URL=https://apps.example.com \
+            -v "$PWD/docker/https.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           rm .env
 
       - name: docker compose config fails without secrets

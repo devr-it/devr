@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readEvents, SandboxClient, sandboxConfig, SandboxError, sandboxId } from './client';
 
 const SECRET = 's'.repeat(40);
@@ -76,6 +76,23 @@ describe('SandboxClient', () => {
       code: 'edit_not_found',
       message: 'Edit 1: the text to replace is not in a.ts.',
     });
+  });
+
+  it('gives a start longer than other calls', async () => {
+    const limits: number[] = [];
+
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      limits.push(ms);
+      return new AbortController().signal;
+    });
+
+    const client = new SandboxClient(config, (async () => Response.json({})) as unknown as typeof fetch);
+    await client.start('proj-1');
+    await client.forward('proj-1', 'POST', '/start');
+    await client.forward('proj-1', 'GET', '/agent/file', { search: '?path=bin/start' });
+    timeout.mockRestore();
+
+    expect(limits).toEqual([90_000, 90_000, 30_000]);
   });
 
   it('reports an unreachable runner without its address', async () => {

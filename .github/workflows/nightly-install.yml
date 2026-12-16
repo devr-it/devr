@@ -1,0 +1,58 @@
+name: Nightly fresh install
+
+# Every night (and on demand): installs Devr Community on an empty machine the
+# way README.md says, with install.sh and Docker Compose, then checks that the
+# Studio and the app host answer and that a visitor is sent to first-run setup.
+# Needs no repository secrets: install.sh makes up its own.
+
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-install
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-install:
+    name: install.sh, Docker Compose and first page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # What the public repository holds. There, these folders don't exist and this does nothing.
+      - name: Keep only the Community edition
+        run: rm -rf app/cloud docs/premortem
+
+      - name: Install
+        run: sh install.sh
+
+      # install.sh only warns when the Studio is slow to start; here that is a failure.
+      - name: The Studio and the app host answer
+        run: |
+          curl -fsS --retry 30 --retry-delay 5 --retry-all-errors http://localhost:5173/api/health | tee health.json
+          jq -e '.status == "healthy" and .product == "devr" and (has("cloud") | not)' health.json
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors http://localhost:8080/healthz
+
+      - name: A first visit opens setup
+        run: |
+          page="$(curl -fsSL -o /dev/null -w '%{url_effective}' -H 'Accept: text/html' http://localhost:5173/)"
+          echo "$page"
+          case "$page" in http://localhost:5173/setup*) ;; *) echo "Expected /setup"; exit 1 ;; esac
+
+      - name: Running install.sh again keeps .env
+        run: |
+          before="$(sha256sum .env)"
+          sh install.sh
+          test "$before" = "$(sha256sum .env)"
+
+      - name: Logs
+        if: failure()
+        run: docker compose ps --all; docker compose logs --no-color --tail 200

@@ -5,8 +5,13 @@
  * it like any other file. Its "## Tasks" checklist is the agent's task list.
  */
 
+import { OLD_NAME } from '~/lib/common/old-name';
+
 export const MEMORY_FILE = 'devr.md';
 export const MEMORY_PATH = `/home/project/${MEMORY_FILE}`;
+
+/** Where older projects kept it; read only while there is no devr.md. */
+export const OLD_MEMORY_PATH = `/home/project/${OLD_NAME}.md`;
 
 /** Longest memory sent to the model; the rest is cut with a note. */
 export const MAX_MEMORY_CHARS = 16_000;
@@ -19,7 +24,7 @@ export interface MemoryTask {
 type FileEntry = { type?: string; content?: unknown; isBinary?: boolean } | undefined;
 
 export function readMemory(files: Record<string, FileEntry> | undefined | null): string | null {
-  const entry = files?.[MEMORY_PATH];
+  const entry = files?.[MEMORY_PATH] ?? files?.[OLD_MEMORY_PATH];
 
   if (!entry || entry.type !== 'file' || entry.isBinary || typeof entry.content !== 'string') {
     return null;

@@ -51,6 +51,9 @@ type RenderContext = {
   chatMode?: ActionWiring['chatMode'];
   streaming: boolean;
 
+  /** Without a way to send, buttons that would send something are left out. */
+  canSend: boolean;
+
   /** Always the newest callbacks, read when a button is clicked. */
   actions: { current: Omit<ActionWiring, 'chatMode'> };
 };
@@ -137,6 +140,9 @@ function sendQuickMessage(idPrefix: string, action: QuickAction, wiring: RenderC
   wiring.append?.(message as unknown as AiMessage);
 }
 
+/** Quick actions that send a message, so they need `append`. */
+const SENDING_ACTIONS: ReadonlySet<string> = new Set(['message', 'implement']);
+
 function runQuickAction(action: QuickAction, context: RenderContext) {
   const handler = action.kind ? QUICK_ACTION_HANDLERS[action.kind] : undefined;
   handler?.(action, context.actions.current);
@@ -146,6 +152,11 @@ type QuickActionButtonProps = PropsWithChildren<{ properties: Record<string, unk
 
 function QuickActionButton({ properties, children, context }: QuickActionButtonProps) {
   const action = readQuickAction(properties);
+
+  if (!context.canSend && action.kind && SENDING_ACTIONS.has(action.kind)) {
+    return null;
+  }
+
   const prominent = action.kind === 'implement' && context.chatMode === 'discuss';
 
   return (
@@ -215,7 +226,8 @@ function buildComponents(context: RenderContext): Components {
 
       if (isQuickAction(properties)) {
         // A plan in discuss mode ends with a build card instead of a plain button row.
-        const offerBuild = context.chatMode === 'discuss' && !context.streaming && hasBuildAction(node);
+        const offerBuild =
+          context.canSend && context.chatMode === 'discuss' && !context.streaming && hasBuildAction(node);
 
         return offerBuild ? (
           <BuildPrompt>{children}</BuildPrompt>
@@ -317,7 +329,13 @@ function MarkdownView(props: MarkdownProps) {
   const actions = useRef({ append, setChatMode, model, provider });
   actions.current = { append, setChatMode, model, provider };
 
-  const components = useMemo(() => buildComponents({ chatMode, streaming, actions }), [chatMode, streaming]);
+  const canSend = append !== undefined;
+
+  const components = useMemo(
+    () => buildComponents({ chatMode, streaming, canSend, actions }),
+    [chatMode, streaming, canSend],
+  );
+
   const remark = useMemo(() => remarkPlugins(limited), [limited]);
   const rehype = useMemo(() => rehypePlugins(allowHtml), [allowHtml]);
 

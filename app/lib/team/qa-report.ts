@@ -12,7 +12,7 @@ export const QA_ALERT_TITLE = 'The app check found problems';
 
 /** Instruction sent with the failed checks; the evidence block follows it. */
 export const QA_FIX_INSTRUCTION =
-  'Find the root cause of each failed check and fix it in the code, then make sure the app starts and these steps work. Keep everything that already works. If a check expects something the product should not do, say so in one line instead of changing it.';
+  'Find the root cause of each failed check and fix it in the code, then make sure the app starts and these steps work. Keep everything that already works. If a check expects something the product should not do, say so in one line instead of changing it. Where the app uses the browser’s alert(), confirm() or prompt(), replace every use with its own dialog or toast.';
 
 export const QA_REPEATED_NOTE =
   'The previous fix did not work: these same checks failed again in the same way. Do not repeat that fix; look for a different cause.';

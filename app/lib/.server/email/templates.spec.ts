@@ -17,6 +17,7 @@ import {
  * on optional mail.
  */
 
+const studioUrl = 'https://studio.example.com';
 const link = 'https://studio.example.com/invite/tok_123?x=1&y=2';
 
 const all = [
@@ -28,10 +29,22 @@ const all = [
     when: 'December 16, 2026 at 9:30 AM UTC',
     forgotUrl: 'https://studio.example.com/forgot',
   }),
-  memberRemovedEmail({ name: 'Sara' }),
+  memberRemovedEmail({ name: 'Sara', studioUrl }),
   roleChangedEmail({ name: 'Sara', role: 'admin', studioUrl: 'https://studio.example.com/' }),
-  appInviteEmail({ appName: 'Orders', inviterName: 'Mona', role: 'staff', link, expiresDays: 7 }),
-  testEmail({ name: 'Sara', transport: 'SMTP · smtp.gmail.com:465 (TLS)', from: 'Devr <noreply@devr.it>' }),
+  appInviteEmail({
+    appName: 'Orders',
+    inviterName: 'Mona',
+    role: 'staff',
+    link: 'https://orders.apps.example.com/_invite/tok',
+    expiresDays: 7,
+    studioUrl,
+  }),
+  testEmail({
+    name: 'Sara',
+    transport: 'SMTP · smtp.gmail.com:465 (TLS)',
+    from: 'Devr <noreply@example.com>',
+    studioUrl,
+  }),
 ];
 
 describe('email templates', () => {
@@ -39,11 +52,12 @@ describe('email templates', () => {
     for (const email of all) {
       expect(email.subject.length).toBeGreaterThan(5);
       expect(email.html).toMatch(/^<!DOCTYPE html>/);
-      expect(email.html).toContain('https://devr.it/icon-512.png');
+      expect(email.html).toContain('src="https://studio.example.com/icon-512.png"');
       expect(email.html).toContain('prefers-color-scheme: dark');
       expect(email.html).toContain('role="presentation"');
-      expect(email.html).toContain('href="https://devr.it"');
-      expect(email.text).toContain('Devr · https://devr.it');
+      expect(email.html).toContain('href="https://studio.example.com"');
+      expect(email.text).toContain('Devr · https://studio.example.com');
+      expect(email.html + email.text).not.toContain('devr.it');
       expect(email.text).not.toMatch(/<\/?(p|a|table|td|div|strong|br|h1)\b/i);
     }
   });
@@ -64,6 +78,7 @@ describe('email templates', () => {
       role: 'staff',
       link,
       expiresDays: 7,
+      studioUrl,
     });
 
     expect(email.html).not.toContain('<script>');

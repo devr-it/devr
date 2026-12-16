@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Group, quietButton, Row, SectionHeader, secondaryButton, StatusPill, type StatusTone } from './ui';
+import { LocalDateTime } from '~/components/ui/TimeAgo';
 import { describeBrowser, diagnosticsMarkdown, helpLinks, type HelpReport, type HelpStatus } from '~/lib/team/help';
 import { isAdminRole } from '~/lib/team/roles';
 import type { SettingsAccount } from '~/routes/settings';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Settings → Help (everyone): what version this is, whether each part of
@@ -46,9 +48,9 @@ export default function HelpSection({ account }: { account: SettingsAccount | nu
           setState({ status: 'ready', report: data });
         }
       })
-      .catch((error: Error) => {
+      .catch((error: unknown) => {
         if (!cancelled) {
-          setState({ status: 'error', message: error.message });
+          setState({ status: 'error', message: userMessage(error, 'Could not check the Studio.') });
         }
       });
 
@@ -250,7 +252,7 @@ function ReportView({
                   className="border-b border-devr-elements-borderColor px-5 py-3 last:border-b-0"
                 >
                   <div className="text-[12px] text-devr-elements-textTertiary">
-                    {new Date(error.at).toLocaleString()} · {error.source}
+                    <LocalDateTime value={error.at} /> · {error.source}
                   </div>
                   <div className="mt-0.5 break-words font-mono text-[12.5px] text-devr-elements-textPrimary">
                     {error.message}

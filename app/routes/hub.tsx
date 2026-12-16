@@ -28,6 +28,7 @@ import {
 import { isAdminRole } from '~/lib/team/roles';
 import { skillSlug, skillToMarkdown } from '~/lib/team/skill-import';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 export const meta: MetaFunction = () => [{ title: pageTitle('Hub') }];
 
@@ -225,7 +226,7 @@ function Editor({
         tokens: value.kind === 'design' ? (suggested.tokens ?? value.tokens) : null,
       }));
     } catch (cause) {
-      setProblem(cause instanceof Error ? cause.message : 'The AI draft failed.');
+      setProblem(userMessage(cause, 'The AI draft failed.'));
     } finally {
       setGenerating(false);
     }
@@ -248,7 +249,7 @@ function Editor({
       };
       onSaved(await backend.save(draft.id, item));
     } catch (cause) {
-      setProblem(cause instanceof Error ? cause.message : 'Could not save.');
+      setProblem(userMessage(cause, 'Could not save.'));
     } finally {
       setIsSaving(false);
     }
@@ -628,7 +629,7 @@ function ItemCard({
       await run();
       onChanged(message);
     } catch (cause) {
-      onChanged(cause instanceof Error ? cause.message : 'That did not work. Try again.', true);
+      onChanged(userMessage(cause, 'That did not work. Try again.'), true);
     } finally {
       setBusy(false);
     }
@@ -718,7 +719,9 @@ function ItemCard({
                 icon="i-ph:download-simple"
                 label="Download SKILL.md"
                 onSelect={() =>
-                  void downloadSkill(backend, item).catch((cause: Error) => onChanged(cause.message, true))
+                  void downloadSkill(backend, item).catch((cause: unknown) =>
+                    onChanged(userMessage(cause, 'The download did not work. Try again.'), true),
+                  )
                 }
               />
             ) : null}

@@ -3,6 +3,7 @@ import { decryptSecret, encryptSecret, hasSecretKey } from './secrets';
 import { audit, type RequestMeta } from './security';
 import { isTeamModeConfigured, withSql, withSystem, type Sql, type TeamEnv } from './sql';
 import { currentOrgId } from './tenant';
+import { getEdition } from '~/lib/.server/edition';
 import { editionName } from '~/lib/edition';
 import { PROVIDER_LIST } from '~/lib/models/catalog';
 import { isAdminRole } from '~/lib/team/roles';
@@ -191,6 +192,13 @@ export async function loadStoredKeys(env: TeamEnv): Promise<Record<string, strin
 
 /** The request environment with saved keys filled in. Never fails a request: on error, the plain environment. */
 export async function withWorkspaceKeys<T extends Record<string, unknown>>(env: T): Promise<T> {
+  // An edition that runs services on the platform's own accounts (Devr Cloud) ignores saved keys.
+  const platform = (await getEdition(env)).platformSettings(env);
+
+  if (platform) {
+    return platform as T;
+  }
+
   try {
     const stored = await loadStoredKeys(env as TeamEnv);
 

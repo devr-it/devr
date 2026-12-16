@@ -344,7 +344,7 @@ describe('Anthropic wire format', () => {
 
 describe('OpenRouter wire format for Claude', () => {
   it('adds cache_control to the stable system parts and not to the clock part', async () => {
-    const routed = 'anthropic/claude-3.5-sonnet';
+    const routed = 'anthropic/claude-sonnet-4.6';
 
     const { body } = await sendThrough({
       service: 'OpenRouter',

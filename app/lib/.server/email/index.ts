@@ -3,6 +3,7 @@ import { maskAddress } from './mime';
 import { deliverQueued, enqueueEmail, sweepDue, type DeliveryResult, type OutboxInput } from './outbox';
 import { unsubscribeToken, wantsEmail, type EmailCategory } from './preferences';
 import { createTransport, type Transport } from './transport';
+import { configuredOrigin, studioUrlOrigin } from '~/lib/.server/team/public-origin';
 import { isTeamModeConfigured, withSql, withSystem, type TeamEnv } from '~/lib/.server/team/sql';
 import { currentOrgId, currentScope, inOrg } from '~/lib/.server/team/tenant';
 import { createScopedLogger } from '~/utils/logger';
@@ -268,18 +269,13 @@ export function kickOutbox(
 /**
  * The Studio's public address for links in email. PUBLIC_HOST wins; otherwise
  * the request's own Host (never X-Forwarded-Host, which a client can set, so a
- * forged header cannot point a reset link at another site).
+ * forged header cannot point a reset link at another site), then STUDIO_URL.
  */
 export function emailBaseUrl(env: Record<string, unknown>, request?: Request): string {
-  const configured = typeof env.PUBLIC_HOST === 'string' ? env.PUBLIC_HOST.trim() : '';
+  const configured = configuredOrigin(env);
 
   if (configured) {
-    try {
-      const url = new URL(configured.includes('://') ? configured : `https://${configured}`);
-      return `https://${url.host}`;
-    } catch {
-      // fall through
-    }
+    return configured;
   }
 
   if (request) {
@@ -293,5 +289,5 @@ export function emailBaseUrl(env: Record<string, unknown>, request?: Request): s
     }
   }
 
-  return 'https://devr.it';
+  return studioUrlOrigin(env) ?? 'http://localhost:5173';
 }

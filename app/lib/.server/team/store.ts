@@ -2,7 +2,7 @@ import type { TeamUser } from './auth';
 import { audit } from './security';
 import type { Sql } from './sql';
 import { DEFAULT_ORG_ID } from './tenant';
-import { isAdminRole } from '~/lib/team/roles';
+import { canDeleteProject, isAdminRole } from '~/lib/team/roles';
 
 /*
  * Server side of the project store. The browser's persistence layer
@@ -154,7 +154,7 @@ async function assertCanDelete(sql: Sql, user: TeamUser, id: string) {
     return false;
   }
 
-  if (!isAdminRole(user.role) && row.owner_id !== user.id) {
+  if (!canDeleteProject(user, row.owner_id)) {
     throw new StoreError('Only the project owner or an admin can delete this project.', 403);
   }
 
@@ -636,14 +636,27 @@ const handlers: Record<string, Handler> = {
 
 export interface ProjectSharing {
   canManage: boolean;
+
+  /** May invite new people to the team (owner or admin): the Share dialog links to Team only then. */
+  canInviteToTeam: boolean;
   teamAccess: 'edit' | 'view' | 'none';
   owner: { id: string; name: string } | null;
-  members: { userId: string; name: string; email: string; role: 'editor' | 'viewer' }[];
+
+  /** People added to this project; their emails only for those who can change sharing. */
+  members: { userId: string; name: string; email?: string; role: 'editor' | 'viewer' }[];
+
+  /** Everyone who could be added (with emails), only for those who can change sharing; empty otherwise. */
   teammates: { id: string; name: string; email: string }[];
 }
 
+/*
+ * The Share dialog. Anyone who can see the project sees who has access to it (names
+ * and roles). The team's roster and people's email addresses are only for those who
+ * can change sharing (the project owner or an admin).
+ */
 async function getSharing(sql: Sql, user: TeamUser, id: string): Promise<ProjectSharing> {
   const access = await requireProjectAccess(sql, user, id, 'view');
+  const canManage = access === 'owner';
 
   const [project] = await sql<
     { team_access: 'edit' | 'view' | 'none'; owner_id: string | null; owner_name: string | null }[]
@@ -655,14 +668,22 @@ async function getSharing(sql: Sql, user: TeamUser, id: string): Promise<Project
     select m.user_id, u.name, u.email, m.role from team_project_members m join team_users u on u.id = m.user_id
     where m.project_id = ${id} order by u.name`;
 
-  const teammates = await sql<{ id: string; name: string; email: string }[]>`
-    select id, name, email from team_users where disabled = false order by name`;
+  const teammates = canManage
+    ? await sql<{ id: string; name: string; email: string }[]>`
+        select id, name, email from team_users where disabled = false order by name`
+    : [];
 
   return {
-    canManage: access === 'owner',
+    canManage,
+    canInviteToTeam: isAdminRole(user.role),
     teamAccess: project.team_access,
     owner: project.owner_id ? { id: project.owner_id, name: project.owner_name ?? 'Unknown' } : null,
-    members: members.map((row) => ({ userId: row.user_id, name: row.name, email: row.email, role: row.role })),
+    members: members.map((row) => ({
+      userId: row.user_id,
+      name: row.name,
+      ...(canManage ? { email: row.email } : {}),
+      role: row.role,
+    })),
     teammates,
   };
 }

@@ -16,6 +16,7 @@ import {
   writeFile,
   writeMany,
 } from './files.mjs';
+import { createLastRun } from './lastrun.mjs';
 import { AgentError } from './paths.mjs';
 import { watchPorts } from './ports.mjs';
 import { createProcesses } from './procs.mjs';
@@ -100,7 +101,8 @@ export async function createAgent({ root, token, port = 7070, env = process.env 
   const commandEnv = { ...env };
   delete commandEnv.SANDBOX_TOKEN;
 
-  const procs = createProcesses({ root: realRoot, baseEnv: commandEnv, onEvent: broadcast });
+  const lastRun = createLastRun({ root: realRoot, token });
+  const procs = createProcesses({ root: realRoot, baseEnv: commandEnv, onEvent: broadcast, lastRun });
   const ports = watchPorts({ ignore: [port], onChange: broadcast });
 
   // File changes, grouped briefly so a burst (an install, a formatter) arrives as one event.
@@ -192,7 +194,7 @@ export async function createAgent({ root, token, port = 7070, env = process.env 
       }
 
       if (method === 'GET') {
-        return send(res, 200, { processes: procs.list() });
+        return send(res, 200, { processes: procs.list(), busy: await procs.busy() });
       }
     }
 
@@ -281,7 +283,17 @@ export async function createAgent({ root, token, port = 7070, env = process.env 
     server,
     root: realRoot,
     listen: () => new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve(server.address().port))),
+    /**
+     * Starts the app's server again after the sandbox was stopped: the command last started as
+     * one here, through the same path (and limits) as any other command.
+     */
+    resume: async () => {
+      const last = await lastRun.read();
+
+      return last ? procs.start({ ...last, purpose: 'run' }).catch(() => null) : null;
+    },
     close: async () => {
+      await lastRun.settled();
       procs.stopAll();
       ports.stop();
       watcher?.close();

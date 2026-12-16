@@ -5,6 +5,7 @@ import { createFixedWindowLimiter } from '~/lib/.server/api/fixed-window';
 import * as bodyReader from '~/lib/.server/api/read-body';
 import * as security from '~/lib/security';
 import * as webTools from '~/lib/services/webTools.server';
+import { isReadable } from '~/utils/userMessage';
 
 /*
  * POST /api/web-search
@@ -74,7 +75,10 @@ function failureResponse(thrown: unknown): Response {
   const reason = thrown instanceof Error ? thrown.message : 'Web operation failed';
   console.error('Web tool error:', reason);
 
-  return fail(reason, /timed out/i.test(reason) ? 504 : 502);
+  return fail(
+    isReadable(reason) ? reason : 'The web page or search could not be reached.',
+    /timed out/i.test(reason) ? 504 : 502,
+  );
 }
 
 async function runSearch(body: unknown, request: Request, context: unknown): Promise<Response> {

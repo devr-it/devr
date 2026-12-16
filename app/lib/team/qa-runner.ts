@@ -98,6 +98,9 @@ export const NAV_STEP_TIMEOUT_MS = 35_000;
 export const CHECK_TIMEOUT_MS = 90_000;
 export const RUN_BUDGET_MS = 240_000;
 
+/** `log.dialogs` in the preview's script notes each one as "confirm: Delete this?". */
+export const BROWSER_DIALOG_NOTE = 'The app uses the browser’s own pop-up (alert, confirm or prompt)';
+
 export const DATA_NOT_PROTECTED_NOTE =
   "Not checked: Devr couldn't protect your app's data, so it didn't add or change anything.";
 
@@ -461,9 +464,14 @@ function makeTokens(random: () => number) {
 async function readLog(driver: QaDriver) {
   try {
     const log = asRecord(await driver.send('diagnostics', {}, 4000));
-    return { errors: asStrings(log.errors), console: asStrings(log.console), failed: asStrings(log.failed) };
+    return {
+      errors: asStrings(log.errors),
+      console: asStrings(log.console),
+      failed: asStrings(log.failed),
+      dialogs: asStrings(log.dialogs),
+    };
   } catch {
-    return { errors: [], console: [], failed: [] };
+    return { errors: [], console: [], failed: [], dialogs: [] };
   }
 }
 
@@ -561,6 +569,22 @@ async function runCheck(
         observed: log.errors[0],
         consoleErrors: [...log.errors, ...log.console].slice(0, 5),
         failedRequests: log.failed.slice(0, 5),
+      },
+    };
+  }
+
+  // The browser's own alert/confirm/prompt: it worked, but people must never see one.
+  if (log.dialogs.length > 0) {
+    return {
+      ...base,
+      status: 'failed',
+      note: BROWSER_DIALOG_NOTE,
+      evidence: {
+        step: describeStep(check.steps[check.steps.length - 1]),
+        expected: 'Messages and questions appear in the app’s own dialogs or toasts',
+        observed: `${BROWSER_DIALOG_NOTE} (${log.dialogs.slice(0, 3).join(' · ')})`,
+        consoleErrors: [],
+        failedRequests: [],
       },
     };
   }

@@ -423,3 +423,26 @@ describe('how a stack is chosen (modes)', () => {
     expect(publishPanelState({ choice: 'fixed', needsAnswer: false, advice: null })).toBe('chosen');
   });
 });
+
+describe('Pick for me where the platform runs hosting (Devr Cloud)', () => {
+  it('offers only what works now, never something to connect', () => {
+    const advice = recommendStack(nodeApp, connected(), { onlyReady: true });
+
+    expect(advice.ready).toBe(true);
+    expect(advice.stack.compute).toBe('devr');
+    expect(advice.needsSetup).toEqual([]);
+    expect(advice.alternatives.every((option) => option.ready && option.needsSetup.length === 0)).toBe(true);
+  });
+
+  it('offers a server of its own when the platform has one', () => {
+    const advice = recommendStack(nodeApp, connected('railway', 'github'), { onlyReady: true });
+
+    expect([advice.stack.compute, ...advice.alternatives.map((option) => option.stack.compute)]).toContain('railway');
+  });
+
+  it('still names what to connect where people connect their own (Community)', () => {
+    const advice = recommendStack(nodeApp, connected());
+
+    expect([advice, ...advice.alternatives].some((option) => option.needsSetup.length > 0)).toBe(true);
+  });
+});

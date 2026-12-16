@@ -10,6 +10,8 @@ import { vi, it, expect, describe, afterEach, beforeEach } from 'vitest';
 import * as snap from './chat-snapshot';
 import type * as persisted from './types';
 import * as hist from './useChatHistory';
+import { OLD_NAME } from '~/lib/common/old-name';
+import * as collab from '~/lib/stores/collab';
 
 type Turn = Ai.UIMessage;
 type SavedChat = hist.ChatHistoryItem;
@@ -43,8 +45,9 @@ const env = vi.hoisted(() => {
     notify: { error: vi.fn(), success: vi.fn() },
     saveFile: vi.fn(),
     mount: vi.fn(async (_tree: unknown) => undefined),
+    rm: vi.fn(async (_path: string, _options?: unknown) => undefined),
     get container() {
-      return { workdir: '/home/project', mount: this.mount };
+      return { workdir: '/home/project', mount: this.mount, fs: { rm: this.rm } };
     },
     putFiles: vi.fn(),
     reset: vi.fn(async (_stillCurrent: () => boolean) => undefined as void),
@@ -328,6 +331,64 @@ describe('opening a saved chat', () => {
     });
     expect(archivedIds(h)).toEqual(['orchard/q', 'orchard/a']);
     expect(h.current().initialMessages.at(-1)?.parts).toEqual([{ type: 'text', text: snap.RESTORED_NOTICE_TEXT }]);
+  });
+
+  it('opens a project from before the rename under today’s file names, and clears the old ones', async () => {
+    const old = `${OLD_NAME}.md`;
+
+    env.checkpoints.set('rec-a', {
+      chatIndex: 'orchard/a',
+      files: { [`/home/project/${old}`]: file('# Orchard') },
+    } as persisted.Snapshot);
+
+    await settled(open('orchard'));
+
+    expect(env.mount).toHaveBeenLastCalledWith({ 'devr.md': { file: { contents: '# Orchard' } } });
+    expect(env.putFiles).toHaveBeenLastCalledWith({ '/home/project/devr.md': file('# Orchard') });
+    expect(env.rm).toHaveBeenCalledWith(old, { force: true });
+  });
+
+  it('shows a viewer of a shared sandbox the saved files without writing to it, starting it or saving', async () => {
+    const files = { '/home/project/package.json': file(JSON.stringify({ scripts: { start: 'node index.js' } })) };
+    env.checkpoints.set('rec-a', { chatIndex: 'orchard/a', files } as persisted.Snapshot);
+    collab.rememberAccess({ chatId: 'rec-a', access: 'view' });
+    collab.sharedSandbox.set(true);
+
+    try {
+      const h = open('orchard');
+      await settled(h);
+
+      expect(env.putFiles).toHaveBeenCalledWith(files);
+      expect(env.mount).not.toHaveBeenCalled();
+      expect(env.rm).not.toHaveBeenCalled();
+      expect(h.current().restoredProject).toBeUndefined();
+
+      await inAct(() => h.current().storeMessageHistory([line('next', 'user', 'add plums')]));
+      expect(env.db.setMessages).not.toHaveBeenCalled();
+      expect(env.db.setSnapshot).not.toHaveBeenCalled();
+    } finally {
+      collab.sharedSandbox.set(false);
+      collab.rememberAccess({ chatId: 'rec-a', access: 'owner' });
+    }
+  });
+
+  it('never removes old-name files from a shared sandbox for a viewer', async () => {
+    env.checkpoints.set('rec-a', {
+      chatIndex: 'orchard/a',
+      files: { [`/home/project/${OLD_NAME}.md`]: file('# Orchard') },
+    } as persisted.Snapshot);
+    collab.rememberAccess({ chatId: 'rec-a', access: 'view' });
+    collab.sharedSandbox.set(true);
+
+    try {
+      await settled(open('orchard'));
+      expect(env.putFiles).toHaveBeenLastCalledWith({ '/home/project/devr.md': file('# Orchard') });
+      expect(env.mount).not.toHaveBeenCalled();
+      expect(env.rm).not.toHaveBeenCalled();
+    } finally {
+      collab.sharedSandbox.set(false);
+      collab.rememberAccess({ chatId: 'rec-a', access: 'owner' });
+    }
   });
 
   it('sets the chat id before mounting files, because the sandbox waits for it', async () => {

@@ -3,6 +3,7 @@ import { Group, SectionHeader, SkeletonRows } from './ui';
 import { formatDuration, TIMING_METRICS, type TimingMetric, type TimingSummary } from '~/lib/team/build-timing';
 import { isAdminRole } from '~/lib/team/roles';
 import type { SettingsAccount } from '~/routes/settings';
+import { userMessage } from '~/utils/userMessage';
 
 /* Settings → Build speed (admins): how long builds take, from the timings each browser reports. */
 
@@ -74,9 +75,9 @@ export default function BuildSpeedSection({ account }: { account: SettingsAccoun
           setState({ status: 'ready', days: data.days ?? 30, report: data.report });
         }
       })
-      .catch((error: Error) => {
+      .catch((error: unknown) => {
         if (!cancelled) {
-          setState({ status: 'error', message: error.message });
+          setState({ status: 'error', message: userMessage(error, 'Could not load build speed.') });
         }
       });
 

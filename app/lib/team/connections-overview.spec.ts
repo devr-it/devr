@@ -20,8 +20,9 @@ describe('connectionOverview', () => {
     expect(byId.anthropic.connected).toBe(false);
     expect(byId.github.connected).toBe(true);
     expect(byId.github.group).toBe('hosting');
-    expect(byId.vercel.connected).toBe(false);
-    expect(byId.vercel.soon).toBe(true);
+
+    // Devr can't connect to Vercel yet, so it isn't listed.
+    expect(byId.vercel).toBeUndefined();
     expect(tiles[0].connected).toBe(true);
     expect(byId.anthropic.name).toBe('Anthropic');
     expect(new Set(tiles.map((tile) => tile.id)).size).toBe(tiles.length);

@@ -1,5 +1,13 @@
 import { describe, expect } from 'vitest';
-import { createInvite, getUserForToken, login, redeemPasswordReset, updateMember, type TeamUser } from './auth';
+import {
+  createInvite,
+  getInvite,
+  getUserForToken,
+  login,
+  redeemPasswordReset,
+  updateMember,
+  type TeamUser,
+} from './auth';
 import { issueSelfServiceReset } from './forgot-password';
 import type { ProviderIdentity } from './oauth';
 import { completeOAuthSignIn, disconnectIdentity, listSignInMethods } from './oauth-signin';
@@ -221,5 +229,50 @@ describe.skipIf(!url)('sign-in with Google / GitHub (Postgres)', () => {
     expect(await run((sql) => disconnectIdentity(sql, owner, { provider: 'github', subject: '77' }))).toBe(
       'Unknown sign-in method.',
     );
+  });
+
+  describe('an account whose email was never confirmed', () => {
+    const unconfirm = () => run((sql) => sql`update team_users set email_unverified = true where id = ${owner.id}`);
+
+    it('is handed to the verified owner of the address, shutting out whoever made it', async () => {
+      await unconfirm();
+
+      const squatter = await login(env, 'owner@example.com', PASSWORD, meta());
+      const invite = await createInvite(env, owner, 'accomplice@example.com', 'admin');
+      expect(squatter.ok && invite.ok).toBe(true);
+      await run(
+        (sql) => sql`
+          insert into team_identities (provider, subject, user_id, email)
+          values ('github', 'squatter', ${owner.id}, 'squatter@example.com')`,
+      );
+
+      const result = await completeOAuthSignIn(env, google('owner@example.com', 'g-real'), null, meta());
+      expect(result.ok).toBe(true);
+
+      expect(await run((sql) => getUserForToken(sql, squatter.ok ? squatter.token : ''))).toBeNull();
+      expect((await login(env, 'owner@example.com', PASSWORD, meta())).ok).toBe(false);
+      expect(await getInvite(env, invite.ok ? invite.token : '')).toBeNull();
+      expect((await identities()).map((row) => row.subject)).toEqual(['g-real']);
+
+      const [me] = await run(
+        (sql) => sql<{ email_unverified: boolean }[]>`select email_unverified from team_users where id = ${owner.id}`,
+      );
+      expect(me.email_unverified).toBe(false);
+      expect((await run((sql) => getUserForToken(sql, result.ok ? result.sessionToken : '')))?.id).toBe(owner.id);
+    });
+
+    it('is refused, and left alone, when other people are in its organization', async () => {
+      await unconfirm();
+      await run(
+        (sql) => sql`
+          insert into team_users (email, name, password_hash, role) values ('mate@example.com', 'Mate', 'x', 'member')`,
+      );
+
+      const result = await completeOAuthSignIn(env, google('owner@example.com'), null, meta());
+
+      expect(result).toMatchObject({ ok: false, reason: 'unverified-account' });
+      expect(await identities()).toEqual([]);
+      expect((await login(env, 'owner@example.com', PASSWORD, meta())).ok).toBe(true);
+    });
   });
 });

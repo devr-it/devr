@@ -338,6 +338,25 @@ export function percentChange(current: number, previous: number): number | null 
 }
 
 /** CSV of the grouped rows (one line per day, person, service, model, project and kind of work). */
+/**
+ * Usage as a customer of Devr Cloud sees it: the platform picks the AI, so which service and model
+ * ran is not theirs to see (Devr's own admin view keeps it). People, projects and work stay.
+ */
+export function withoutModels<
+  T extends { summary: AnalyticsSummary; options: { providers: string[]; models: string[] } },
+>(view: T): T {
+  return {
+    ...view,
+    summary: { ...view.summary, byProvider: [], byModel: [] },
+    options: { ...view.options, providers: [], models: [] },
+  };
+}
+
+/** The CSV rows without the service and model, for the same customers. */
+export function rowsWithoutModels(rows: readonly AnalyticsRow[]): AnalyticsRow[] {
+  return rows.map((row) => ({ ...row, provider: '', model: '' }));
+}
+
 export function analyticsCsv(rows: readonly AnalyticsRow[]): string {
   const escape = (value: string | number | boolean | null) => {
     const text = value === null ? '' : String(value);

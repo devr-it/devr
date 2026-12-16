@@ -1,4 +1,3 @@
-import { cloudExtension } from '@devr/cloud/extension';
 import { useStore } from '@nanostores/react';
 import jsCookie from 'js-cookie';
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
@@ -6,7 +5,6 @@ import { toast } from 'react-toastify';
 import { OwnKeysSection } from './OwnKeysSection';
 import { Group, inputClass, primaryButton, quietButton, SectionHeader, StatusPill, focusRing } from './ui';
 import { getApiKeysFromCookies } from '~/components/chat/APIKeyManager';
-import { useCloudEdition } from '~/components/team/StudioRail';
 import { ServiceLogo } from '~/components/ui/ServiceLogo';
 import { Switch as Toggle } from '~/components/ui/Switch';
 import * as keyEvents from '~/lib/api/apiKeys';
@@ -431,7 +429,6 @@ function FasterBuilds() {
 export default function ModelsSection() {
   const providerMap = useStore(providersStore);
   const teamDefaults = useTeamDefaults();
-  const cloudEdition = useCloudEdition();
 
   // Team mode: the person's own keys (loads only when signed in to a team).
   const [memberView, setMemberView] = useState<MemberKeysView | null>(null);
@@ -464,22 +461,6 @@ export default function ModelsSection() {
     setKeys(next);
     toast.success(`${providerLabel(providerName)} key ${key ? 'saved' : 'removed'}`);
   };
-
-  // An edition that runs builds on the platform's AI: personal keys are not used.
-  if (cloudEdition) {
-    return (
-      <>
-        <SectionHeader
-          title="Models"
-          description={cloudExtension.copy.modelsIncluded ?? 'Devr picks the right model for each step.'}
-        />
-        {teamDefaults && teamDefaults.providers.length > 0 ? (
-          <TeamModels providers={teamDefaults.providers} defaultModel={teamDefaults.defaultModel} />
-        ) : null}
-        <FasterBuilds />
-      </>
-    );
-  }
 
   if ((teamDefaults && teamDefaults.providers.length > 0) || memberView) {
     const teamProviders = memberView ? memberView.teamProviders : (teamDefaults?.providers ?? []);

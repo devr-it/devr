@@ -84,4 +84,28 @@ describe('provider store', () => {
       platformKeysOnly: false,
     });
   });
+
+  it('marks a Devr Cloud server as running AI itself, even before its platform keys are set', async () => {
+    const { refreshTeamDefaults, teamDefaultsStore } = await load();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ teamMode: true, providers: [], platformKeysOnly: true })),
+    );
+    await refreshTeamDefaults();
+
+    expect(teamDefaultsStore.get()).toMatchObject({ providers: [], platformKeysOnly: true });
+  });
+
+  it('leaves a Community server with no team providers alone', async () => {
+    const { refreshTeamDefaults, teamDefaultsStore } = await load();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ teamMode: true, providers: [], platformKeysOnly: false })),
+    );
+    await refreshTeamDefaults();
+
+    expect(teamDefaultsStore.get()).toBeNull();
+  });
 });

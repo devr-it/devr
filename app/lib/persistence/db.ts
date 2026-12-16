@@ -2,7 +2,7 @@ import type { UIMessage as Message } from 'ai';
 import * as browserStore from './db-indexeddb';
 import type { Snapshot, SnapshotRecord } from './types';
 import type { ChatHistoryItem as SavedChat } from './useChatHistory';
-import { baseRevision, projectAccess, rememberRevision, saveConflict } from '~/lib/stores/collab';
+import { baseRevision, rememberAccess, rememberRevision, saveConflict } from '~/lib/stores/collab';
 
 /*
  * Where projects are stored, behind one set of functions.
@@ -213,7 +213,7 @@ export async function setMessages(db: ChatDatabase, ...args: SaveArgs): Promise<
   }
 }
 
-type ServerChat = SavedChat & { revision?: number; access?: 'owner' | 'edit' | 'view' };
+type ServerChat = SavedChat & { revision?: number; access?: 'owner' | 'edit' | 'view'; ownerName?: string };
 
 /** Notes the loaded project's revision (for conflict checks) and the member's access to it. */
 function noteLoaded(found: ServerChat | null | undefined): SavedChat {
@@ -221,7 +221,7 @@ function noteLoaded(found: ServerChat | null | undefined): SavedChat {
     rememberRevision(found.id, found.revision);
 
     if (found.access) {
-      projectAccess.set({ chatId: found.id, access: found.access });
+      rememberAccess({ chatId: found.id, access: found.access, ownerName: found.ownerName || undefined });
     }
   }
 
@@ -277,7 +277,7 @@ export async function createChatWithNextId(db: ChatDatabase, ...args: CreateArgs
 
   // A brand-new project starts at revision 0 and belongs to whoever made it.
   rememberRevision(created.id, 0);
-  projectAccess.set({ chatId: created.id, access: 'owner' });
+  rememberAccess({ chatId: created.id, access: 'owner' });
 
   return created;
 }

@@ -427,6 +427,12 @@ export interface ConnectionsState {
 export interface AdviceOptions {
   /** What Devr can publish to today (defaults to WORKING_PROVIDERS; tests pass future ones). */
   working?: { [K in Slot]: readonly string[] };
+
+  /**
+   * Offer only what works now, never something to connect first: for a server where the platform
+   * runs hosting itself (Devr Cloud), where nobody can connect anything.
+   */
+  onlyReady?: boolean;
 }
 
 interface Candidate {
@@ -673,6 +679,10 @@ export function recommendStack(
       });
     });
   });
+
+  if (options.onlyReady) {
+    candidates.splice(0, candidates.length, ...candidates.filter((candidate) => candidate.status === 0));
+  }
 
   // Ready first (never pick what can't be used yet while something ready fits), then fit, one bill, catalogue order.
   candidates.sort((a, b) => a.status - b.status || b.score - a.score || a.vendors - b.vendors || a.order - b.order);

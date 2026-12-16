@@ -1,5 +1,6 @@
 import { cloudExtension } from '@devr/cloud/extension';
 import type { AuditAction } from './audit';
+import { accountTakeoverRefusal } from './roles';
 
 /*
  * The Team page's tabs, member list filters and activity log grouping. Pure, so
@@ -12,10 +13,20 @@ export type TeamTab = (typeof TEAM_TABS)[number];
 
 export const DEFAULT_TEAM_TAB: TeamTab = 'members';
 
-/** The tab a `?tab=` value asks for; anything unknown or missing is Members. */
-export function teamTab(value: string | null | undefined): TeamTab {
+/**
+ * The tabs a server shows. Where the platform runs AI, hosting and email for everyone (Devr
+ * Cloud), there are no connections to manage, so that tab is not there.
+ */
+export function teamTabs(platformRuns: boolean): readonly TeamTab[] {
+  return platformRuns ? TEAM_TABS.filter((tab) => tab !== 'connections') : TEAM_TABS;
+}
+
+/** The tab a `?tab=` value asks for; anything unknown, missing or not shown here is Members. */
+export function teamTab(value: string | null | undefined, platformRuns = false): TeamTab {
   const normalized = (value ?? '').trim().toLowerCase();
-  return (TEAM_TABS as readonly string[]).includes(normalized) ? (normalized as TeamTab) : DEFAULT_TEAM_TAB;
+  return (teamTabs(platformRuns) as readonly string[]).includes(normalized)
+    ? (normalized as TeamTab)
+    : DEFAULT_TEAM_TAB;
 }
 
 /**
@@ -118,14 +129,17 @@ export function memberPermissions(
   member: { id: string; role: string; disabled: boolean },
 ): MemberPermissions {
   const viewerIsAdmin = viewer.role === 'owner' || viewer.role === 'admin';
-  const manage = viewerIsAdmin && member.id !== viewer.id && member.role !== 'owner';
+  const outranks = viewer.role === 'owner' || member.role !== 'admin';
+  const manage = viewerIsAdmin && outranks && member.id !== viewer.id && member.role !== 'owner';
   const active = manage && !member.disabled;
 
   return {
     manage,
     changeRole: active,
-    resetPassword: active,
-    signOut: active,
+
+    // Reset links and signing out hand over the account: only the owner does them to an admin.
+    resetPassword: active && accountTakeoverRefusal(viewer, member) === null,
+    signOut: active && accountTakeoverRefusal(viewer, member) === null,
     makeOwner: active && viewer.role === 'owner',
     removeAccess: active,
     restoreAccess: manage && member.disabled,

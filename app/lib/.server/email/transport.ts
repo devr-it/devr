@@ -1,5 +1,6 @@
-import { buildMessage, maskAddressesIn, parseMailbox, type Mailbox } from './mime';
+import { buildMessage, isValidAddress, maskAddressesIn, parseMailbox, type Mailbox } from './mime';
 import { isLoopbackHost, sendSmtp, SmtpError, type SmtpConnect, type TlsMode } from './smtp';
+import { publicDomain } from '~/lib/.server/team/public-origin';
 
 /*
  * How Devr sends email, chosen from the server's environment:
@@ -19,7 +20,6 @@ import { isLoopbackHost, sendSmtp, SmtpError, type SmtpConnect, type TlsMode } f
 
 export const DEFAULT_SMTP_HOST = 'smtp.gmail.com';
 export const DEFAULT_SMTP_PORT = 465;
-export const DEFAULT_MAIL_FROM = 'Devr <noreply@devr.it>';
 
 /** Resend's shared sender works before a domain is verified there (the old default for app invites). */
 export const RESEND_FALLBACK_FROM = 'Devr <onboarding@resend.dev>';
@@ -115,9 +115,22 @@ export function smtpSettings(env: Record<string, unknown>) {
 
 function senderFor(env: Record<string, unknown>, kind: TransportKind): { from: Mailbox | null; raw: string } {
   const configured = text(env, 'MAIL_FROM') || text(env, 'DEVR_EMAIL_FROM');
-  const raw = configured || (kind === 'resend' ? RESEND_FALLBACK_FROM : DEFAULT_MAIL_FROM);
+  const raw = configured || (kind === 'resend' ? RESEND_FALLBACK_FROM : defaultSender(env));
 
   return { from: parseMailbox(raw), raw };
+}
+
+/** Without MAIL_FROM: the account that signs in to the mail server, else noreply@ this server's domain. */
+function defaultSender(env: Record<string, unknown>): string {
+  const user = text(env, 'SMTP_USER');
+
+  if (isValidAddress(user)) {
+    return `Devr <${user}>`;
+  }
+
+  const domain = publicDomain(env);
+
+  return domain ? `Devr <noreply@${domain}>` : '';
 }
 
 /** A failure as words safe to store and show: no addresses, no credentials, bounded length. */
@@ -185,7 +198,9 @@ export function createTransport(env: Record<string, unknown>, deps: TransportDep
   const kind = transportKind(env);
   const { from, raw } = senderFor(env, kind);
   const replyTo = text(env, 'MAIL_REPLY_TO') || null;
-  const fallbackFrom = parseMailbox(DEFAULT_MAIL_FROM) as Mailbox;
+
+  // Only shown (nothing is sent without a usable sender).
+  const fallbackFrom: Mailbox = { name: 'Devr', address: '' };
 
   const unusable = (problem: string): Transport => ({
     kind,
@@ -208,6 +223,10 @@ export function createTransport(env: Record<string, unknown>, deps: TransportDep
   }
 
   if (!from) {
+    if (!raw) {
+      return unusable('Set MAIL_FROM to the address Devr should send from, e.g. Devr <noreply@example.com>.');
+    }
+
     return unusable(`MAIL_FROM is not a valid sender ("${raw.replace(/[^\x20-\x7e]/g, '').slice(0, 80)}").`);
   }
 

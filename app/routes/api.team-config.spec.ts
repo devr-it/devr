@@ -1,3 +1,4 @@
+import { CLOUD_CODE_PRESENT } from '@devr/cloud/present';
 import type { LoaderFunctionArgs } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { loader } from './api.team-config';
@@ -19,7 +20,7 @@ describe('/api/team-config', () => {
     });
   });
 
-  it('Devr Cloud: AI runs on the platform’s keys only', async () => {
+  it.skipIf(!CLOUD_CODE_PRESENT)('Devr Cloud: AI runs on the platform’s keys only', async () => {
     expect(
       await config({ DATABASE_URL: 'postgres://test', ANTHROPIC_API_KEY: 'k', DEVR_EDITION: 'cloud' }),
     ).toMatchObject({ platformKeysOnly: true });

@@ -13,6 +13,7 @@ import { failedResponseMessage, failureToast, RATE_LIMITED_MESSAGE, readStreamed
 import { chatId as currentProjectId } from '~/lib/persistence/useChatHistory';
 import type { ProviderInfo as Vendor } from '~/types/model';
 import { createScopedLogger as scopedLogger } from '~/utils/logger';
+import { userMessage } from '~/utils/userMessage';
 
 const log = scopedLogger('PromptEnhancer');
 
@@ -193,7 +194,7 @@ export const usePromptEnhancer = () => {
         log.error('Prompt enhancement failed', cause);
 
         if (!timedOut) {
-          const detail = cause instanceof Error ? cause.message : 'Please try again.';
+          const detail = userMessage(cause, 'Please try again.');
           notify.error(failureToast((cause as { statusCode?: number } | null)?.statusCode, detail));
         }
       }

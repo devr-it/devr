@@ -16,7 +16,7 @@ async function loadCloud(): Promise<Edition> {
   const module = await import('@devr/cloud/.server/edition');
 
   if (!module.cloudEdition) {
-    logger.error('DEVR_EDITION is cloud, but this build has no Devr Cloud code. Running as Community.');
+    logger.error('This build has no Devr Cloud code. Running as Community.');
     return COMMUNITY_EDITION;
   }
 

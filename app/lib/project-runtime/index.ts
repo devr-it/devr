@@ -1,5 +1,6 @@
 import { bootInBrowserRuntime } from '@devr/cloud/browser-runtime';
 import { atom } from 'nanostores';
+import { inBrowserProblem, type RuntimeProblem } from './availability';
 import { afterHydration } from './hydration';
 import type { ProjectRuntime } from '~/lib/devr-runtime/types';
 import { withStudioOrigin } from '~/lib/team/qa-protocol';
@@ -8,8 +9,9 @@ import { cleanStackTrace as tidyStack } from '~/utils/stacktrace';
 /*
  * The one project runtime for this page, booted after hydration: the project's Devr Sandbox
  * when the server has a sandbox runner and someone is signed in; otherwise, in the Community
- * edition, the in-browser runtime. Devr Cloud has no in-browser runtime: there `runtimeUnavailable`
- * says so and the preview explains it. Both values survive hot reloads so a code edit does not
+ * edition, the in-browser runtime. When neither can run (Devr Cloud signed out, plain http, a
+ * failed start), `runtimeUnavailable` holds why and the preview explains it. The server sends the
+ * headers the in-browser runtime needs by the same rule (.server/project-runtime-choice.ts). Both values survive hot reloads so a code edit does not
  * boot a second one.
  */
 
@@ -27,8 +29,15 @@ const PREVIEW_FAILURES: Record<string, string> = {
   PREVIEW_UNHANDLED_REJECTION: 'Unhandled Promise Rejection',
 };
 
-/** True once it is known that this page has no project runtime (Devr Cloud, signed out). */
-export const runtimeUnavailable = atom(false);
+/** Why this page has no project runtime, once that is known. */
+export const runtimeUnavailable = atom<RuntimeProblem | null>(null);
+
+/** Nothing to run in: callers keep waiting rather than failing one by one. */
+function unavailable(problem: RuntimeProblem): Promise<ProjectRuntime> {
+  runtimeUnavailable.set(problem);
+
+  return new Promise<ProjectRuntime>(() => undefined);
+}
 
 async function startRuntime(): Promise<ProjectRuntime> {
   await afterHydration();
@@ -40,14 +49,14 @@ async function startRuntime(): Promise<ProjectRuntime> {
   }
 
   // Community edition without a sandbox runner: the in-browser runtime. Devr Cloud has none.
-  if (bootInBrowserRuntime) {
-    return bootInBrowserRuntime();
+  if (!bootInBrowserRuntime) {
+    return unavailable('none');
   }
 
-  runtimeUnavailable.set(true);
+  // Off an isolated page it would never finish starting, so it is not started.
+  const problem = inBrowserProblem(window);
 
-  // Nothing to run in: callers keep waiting rather than failing one by one.
-  return new Promise<ProjectRuntime>(() => undefined);
+  return problem ? unavailable(problem) : bootInBrowserRuntime();
 }
 
 async function prepare(runtime: ProjectRuntime): Promise<ProjectRuntime> {
@@ -87,7 +96,14 @@ async function prepare(runtime: ProjectRuntime): Promise<ProjectRuntime> {
 const inBrowser = !import.meta.env.SSR;
 
 if (inBrowser) {
-  projectRuntime = kept?.runtime ?? startRuntime().then(prepare);
+  projectRuntime =
+    kept?.runtime ??
+    startRuntime()
+      .then(prepare)
+      .catch((error: unknown) => {
+        runtimeUnavailable.set('failed');
+        throw error;
+      });
 }
 
 const hotData = import.meta.hot?.data;

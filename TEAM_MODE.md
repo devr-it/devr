@@ -24,7 +24,7 @@ After that, an admin who opens the Studio while no AI key is available anywhere 
 
 **Where keys live.** Keys saved in the browser are encrypted with `TEAM_SECRET_KEY` (AES-256-GCM, each bound to its name) in the `workspace_settings` table, and filled into the server environment for every request. **An environment variable always wins** over a saved key; such keys show as "Set on the server" and can't be changed in the browser. The browser never receives a saved key back, only "Saved · ends in 1a2b". Every change is in the security activity log. Admins can manage keys any time from **Team → Workspace keys** (`/workspace-keys`) or by revisiting `/setup`.
 
-**Signed-out visitors** who open `/` see the public landing page (`/welcome`); other pages ask them to sign in. Signed-in people go straight to the Studio.
+**Signed-out visitors** are asked to sign in, then continue to the page they opened. Signed-in people go straight to the Studio.
 
 ## Settings
 
@@ -35,11 +35,11 @@ After that, an admin who opens the Studio while no AI key is available anywhere 
 | `TEAM_SECRET_KEY_PREVIOUS` | Only while rotating | The key being replaced. Secrets are still read with it (never written) until `scripts/rotate-secret.mjs` has re-encrypted them. |
 | `APP_HOST_URL` | For publishing | Public address of the app host service. With `APP_HOST_DOMAIN` it defaults to `https://<APP_HOST_DOMAIN>`. |
 | `APP_HOST_DOMAIN` | Recommended | Gives each published app its own address: `https://<app>.<domain>` (Prod) and `https://<app>--dev.<domain>` (Dev), e.g. `apps.example.com`. Needs wildcard DNS and a wildcard certificate; set it on the Studio, the app host and the worker. Without it all apps share one origin, which is only for trusted apps. See "Give each app its own address". |
-| `SETUP_CODE` | No | If set, creating the first admin also asks for this code. Use it when the server is public before you finish setup. |
+| `SETUP_CODE` | No | If set, creating the first admin also asks for this code, so nobody else can claim a public server first. `install.sh` generates and prints one. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | No | Create the first admin from the environment instead of the setup page. Used only while there are no accounts. |
 | `ANTHROPIC_API_KEY` and other provider keys | No | Same as saving them in setup, but fixed on the server and taking priority. Any provider key from `.env.example` works. Providers with a key are switched on for everyone; all others are hidden. |
 | `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`, `GITHUB_TOKEN`, `RESEND_API_KEY` | No | Same as the optional connections in setup. |
-| `DEVR_EMAIL_FROM` | No | Sender of emails Devr sends through Resend, such as app invites. Default: `Devr <onboarding@resend.dev>` (Resend's test sender, which only delivers to your own address until you verify a domain). |
+| `MAIL_FROM` (or the older `DEVR_EMAIL_FROM`) | No | Sender of the emails Devr sends. With SMTP the default is `SMTP_USER`; see [docs/email.md](docs/email.md). With Resend: `Devr <onboarding@resend.dev>` (Resend's test sender, which only delivers to your own address until you verify a domain). |
 | `NANGO_SERVER_URL`, `NANGO_SECRET_KEY`, `NANGO_CONNECT_URL` | No | Connections to people's tools in built apps (see "Connect people's tools"). Set on the Studio and the app host, or save them in Workspace keys. |
 | `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`, `GITHUB_TOKEN`, `RESEND_API_KEY` | No | Same as the optional connections in setup. With Railway and GitHub both connected, Publish gives each app its own hosting (see below). |
 | `DEVR_GITHUB_ORG` | No | GitHub organization for app repositories. Default: `devr-it`. Can also be saved on the setup pages. |
@@ -47,7 +47,7 @@ After that, an admin who opens the Studio while no AI key is available anywhere 
 | `TEAM_DEFAULT_PROVIDER` | No | Provider new chats start on. Default: Anthropic when its key is set. |
 | `TEAM_DEFAULT_MODEL` | No | Model new chats start on. Default for Anthropic: `auto`. |
 | `ALLOWED_HOSTS` | When using a domain | Domain names the Studio is served on, comma separated. |
-| `PUBLIC_HOST` | Optional | The one address people use (e.g. `studio.example.com`). Page loads on the Studio's other names (the platform address, `www.`, the names in `ALLOWED_HOSTS`) redirect there. |
+| `PUBLIC_HOST` | Optional | The one address people use (e.g. `studio.example.com`). Page loads on the Studio's other names (the platform address, `www.`, the names in `ALLOWED_HOSTS`) redirect there. Links in emails and sign-in callbacks use it too. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Shows **Continue with Google** on the sign-in and invite pages (members and invited people only). Callback: `https://<PUBLIC_HOST>/auth/google/callback`. See [docs/sign-in.md](docs/sign-in.md). |
 | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | No | Shows **Continue with GitHub** the same way. Callback: `https://<PUBLIC_HOST>/auth/github/callback`. |
 
@@ -103,7 +103,7 @@ Who can do what:
 - Anyone who can see the project can see its status.
 - Provider ids and keys never reach the browser or the AI. Every change is in the security activity log.
 
-The work is done by the **worker** service (`worker/`, see [worker/README.md](worker/README.md)). It needs the same `DATABASE_URL` and `TEAM_SECRET_KEY` as the Studio. Without Railway and GitHub keys, Publish works exactly as before, through the shared app host. When own hosting is on, the shared app host stays available in the Publish panel as an instant preview link.
+The work is done by the **worker** service (`worker/`). It needs the same `DATABASE_URL` and `TEAM_SECRET_KEY` as the Studio. Without Railway and GitHub keys, Publish works exactly as before, through the shared app host. When own hosting is on, the shared app host stays available in the Publish panel as an instant preview link.
 
 Before the first Publish:
 
@@ -285,7 +285,7 @@ Open http://localhost:5173 and finish setup in the browser. Keep the same `TEAM_
 
 ## Run with Docker
 
-`docker-compose.yaml` runs the whole stack: `postgres` (data in the `postgres-data` volume), `studio` (port 5173) and `apphost` (port 8080), with health checks. It reads `POSTGRES_PASSWORD` and `TEAM_SECRET_KEY` from `.env`, which `install.sh` creates. Anything else in `.env` (provider keys, `TEAM_DEFAULT_MODEL`, ...) is passed to the Studio. On a server with a domain, set `STUDIO_URL`, `APP_HOST_DOMAIN` (each app its own address; wildcard DNS and certificate), `APP_HOST_URL` and `ALLOWED_HOSTS` in `.env` and put a reverse proxy with HTTPS in front (Caddy example in "Give each app its own address").
+`docker-compose.yaml` runs the whole stack: `postgres` (data in the `postgres-data` volume), `studio` (port 5173) and `apphost` (port 8080), with health checks. It reads `POSTGRES_PASSWORD` and `TEAM_SECRET_KEY` from `.env`, which `install.sh` creates. Anything else in `.env` (provider keys, `TEAM_DEFAULT_MODEL`, ...) is passed to the Studio. On a server with a domain, set `STUDIO_URL`, `APP_HOST_DOMAIN` (each app its own address; wildcard DNS and certificate), `APP_HOST_URL` and `ALLOWED_HOSTS` in `.env` and put a reverse proxy with HTTPS in front. `./install.sh --with-https` runs Caddy for that (the `https` profile; see "Put it on a domain (HTTPS)" in the [README](README.md#put-it-on-a-domain-https)); for a certificate per app address, see the Caddy example in "Give each app its own address".
 
 ## Deploy on Railway
 

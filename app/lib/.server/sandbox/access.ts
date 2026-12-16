@@ -18,6 +18,9 @@ const RULES: { method: string; path: RegExp; needed: Needed; stream?: boolean; r
   { method: 'POST', path: /^start$/, needed: 'edit', runner: true },
   { method: 'GET', path: /^status$/, needed: 'view', runner: true },
   { method: 'POST', path: /^stop$/, needed: 'edit', runner: true },
+
+  // Says the project is being looked at; never starts a sandbox.
+  { method: 'POST', path: /^touch$/, needed: 'view', runner: true },
   { method: 'POST', path: /^preview-link$/, needed: 'view', runner: true },
   { method: 'GET', path: /^files$/, needed: 'view' },
   { method: 'PUT', path: /^files$/, needed: 'edit' },

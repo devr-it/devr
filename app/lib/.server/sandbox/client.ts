@@ -87,6 +87,10 @@ export type SandboxEvent =
 const ID = /^[a-z0-9][a-z0-9-]{2,62}$/;
 const TIMEOUT_MS = 30_000;
 
+/** Creating or waking a sandbox: Docker, then the agent inside, on a busy server. */
+const START_TIMEOUT_MS = 90_000;
+const START = /^\/sandboxes\/[^/]+\/start$/;
+
 /** Sandboxes are named after the project they run. */
 export function sandboxId(projectId: string): string {
   const id = String(projectId).toLowerCase();
@@ -164,7 +168,7 @@ export class SandboxClient {
 
         // The runner never redirects; a redirect is refused rather than followed.
         redirect: 'manual',
-        signal: signal ?? (stream ? undefined : AbortSignal.timeout(TIMEOUT_MS)),
+        signal: signal ?? (stream ? undefined : AbortSignal.timeout(START.test(path) ? START_TIMEOUT_MS : TIMEOUT_MS)),
       });
     } catch {
       throw new SandboxError(503, 'unreachable', 'The sandbox service is not reachable right now.');

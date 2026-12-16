@@ -3,9 +3,11 @@ import { Content, Portal, Root, Trigger } from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { chatId } from '~/lib/persistence/useChatHistory';
 import { APP_CATEGORIES } from '~/lib/team/brief';
 import type { AppListing } from '~/lib/team/viral';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Share: a read-only link to the app's Dev version that unfurls with a card in
@@ -38,6 +40,7 @@ const shareApi = {
 
 export function ShareButton() {
   const projectId = useStore(chatId);
+  const canEdit = useCanEdit();
   const [isOpen, setIsOpen] = useState(false);
 
   // undefined until the first read finishes; null when the app has no listing yet.
@@ -46,9 +49,9 @@ export function ShareButton() {
   const [summary, setSummary] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
-  // Refresh the listing each time the panel opens.
+  // Refresh the listing each time the panel opens. For someone who may only view, read it first: is there a link at all?
   useEffect(() => {
-    if (!isOpen || !projectId) {
+    if ((!isOpen && canEdit) || !projectId) {
       return;
     }
 
@@ -59,9 +62,10 @@ export function ShareButton() {
       },
       () => setListing(null),
     );
-  }, [isOpen, projectId]);
+  }, [isOpen, projectId, canEdit]);
 
-  if (!projectId) {
+  // They can copy a link someone made, but not make one.
+  if (!projectId || (!canEdit && !(listing?.hasDev && listing.shareToken))) {
     return null;
   }
 
@@ -75,7 +79,7 @@ export function ShareButton() {
         toast.success(done);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Something went wrong.');
+      toast.error(userMessage(error, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }

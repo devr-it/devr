@@ -29,9 +29,10 @@ import { listAudit, requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
 import { listWorkspaceKeys } from '~/lib/.server/team/workspace-keys';
 import { pageTitle } from '~/lib/brand';
+import { editionName } from '~/lib/edition';
 import { connectionOverview } from '~/lib/team/connections-overview';
 import { isAdminRole, isOwnerRole } from '~/lib/team/roles';
-import { teamTab, teamTabSearch, type TeamTab } from '~/lib/team/team-page';
+import { teamTab, teamTabs, teamTabSearch, type TeamTab } from '~/lib/team/team-page';
 
 export const meta: MetaFunction = () => [{ title: pageTitle('Team') }];
 
@@ -53,7 +54,7 @@ function publicOrigin(request: Request): string {
   return `${proto}://${host}`;
 }
 
-export async function loader({ context }: LoaderFunctionArgs) {
+export async function loader({ context, request }: LoaderFunctionArgs) {
   const env = getTeamEnv(context);
 
   if (!isTeamModeConfigured(env)) {
@@ -67,10 +68,19 @@ export async function loader({ context }: LoaderFunctionArgs) {
     throw redirect('/settings/account');
   }
 
+  // Devr Cloud runs AI, hosting and email for everyone: no connections to manage, so no such tab.
+  const platformRuns = editionName(env) === 'cloud';
+  const asked = new URL(request.url).searchParams.get('tab');
+
+  if (asked && teamTab(asked, platformRuns) !== asked.trim().toLowerCase()) {
+    const url = new URL(request.url);
+    throw redirect(`${url.pathname}${teamTabSearch(url.searchParams, teamTab(asked, platformRuns))}`);
+  }
+
   const [team, activity, keyStatuses, organization] = await Promise.all([
     listTeam(env),
     withSql(env, (sql) => listAudit(sql, ACTIVITY_LIMIT)),
-    listWorkspaceKeys(env).catch(() => null),
+    platformRuns ? null : listWorkspaceKeys(env).catch(() => null),
     currentOrganization(env).catch(() => null),
   ]);
 
@@ -82,6 +92,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
     activity,
     connections,
     orgName: organization?.name ?? null,
+    platformRuns,
   };
 }
 
@@ -263,11 +274,11 @@ function LinkDialog({ shared, onClose }: { shared: SharedLink | null; onClose: (
 }
 
 export default function TeamRoute() {
-  const { user, team, activity, connections, orgName } = useLoaderData<typeof loader>();
+  const { user, team, activity, connections, orgName, platformRuns } = useLoaderData<typeof loader>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const tab = teamTab(searchParams.get('tab'));
+  const tab = teamTab(searchParams.get('tab'), platformRuns);
   const [inviteOpen, setInviteOpen] = useState(searchParams.get('invite') === '1');
   const [transferTo, setTransferTo] = useState('');
   const [shared, setShared] = useState<SharedLink | null>(null);
@@ -317,12 +328,11 @@ export default function TeamRoute() {
 
   const active = team.members.filter((member) => !member.disabled).length;
 
-  const tabs: TabItem<TeamTab>[] = [
-    { id: 'members', ...TAB_LABELS.members, count: team.members.length },
-    { id: 'connections', ...TAB_LABELS.connections },
-    { id: 'activity', ...TAB_LABELS.activity },
-    { id: 'organization', ...TAB_LABELS.organization },
-  ];
+  const tabs: TabItem<TeamTab>[] = teamTabs(platformRuns).map((id) => ({
+    id,
+    ...TAB_LABELS[id],
+    ...(id === 'members' ? { count: team.members.length } : {}),
+  }));
 
   return (
     <main className="min-h-full w-full overflow-y-auto bg-devr-elements-background-depth-2">
@@ -355,7 +365,7 @@ export default function TeamRoute() {
             />
           ) : null}
 
-          {tab === 'connections' ? (
+          {tab === 'connections' && !platformRuns ? (
             <div>
               <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-devr-elements-textPrimary">
                 Connections
@@ -380,6 +390,7 @@ export default function TeamRoute() {
 
           {tab === 'organization' ? (
             <OrganizationPanel
+              platformRuns={platformRuns}
               viewer={user}
               orgName={orgName}
               members={team.members}

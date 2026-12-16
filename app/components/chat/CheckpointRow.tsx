@@ -4,6 +4,7 @@ import { toast as notify } from 'react-toastify';
 import { chatId as openChatId } from '~/lib/persistence/useChatHistory';
 import { type CheckpointInfo } from '~/lib/team/checkpoints';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Shown under every build in the chat: the checkpoint it created and, for older
@@ -52,7 +53,7 @@ export function CheckpointRow({ messageId, checkpoint, data, onRollback }: Props
       onRollback(messageId);
     } catch (error) {
       setBusy(false);
-      notify.error(error instanceof Error ? error.message : 'Could not roll back.');
+      notify.error(userMessage(error, 'Could not roll back.'));
     }
   };
 

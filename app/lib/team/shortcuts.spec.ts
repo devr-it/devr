@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { GO_TO, isMacPlatform, isTypingTarget, keyLabel, SERVER_MAC_KEYS, SHORTCUTS, shortcutText } from './shortcuts';
+import {
+  GO_TO,
+  goTargets,
+  isMacPlatform,
+  isTypingTarget,
+  keyLabel,
+  SERVER_MAC_KEYS,
+  SHORTCUTS,
+  shortcutsFor,
+  shortcutText,
+} from './shortcuts';
 
 describe('studio shortcuts', () => {
   it('has unique ids and a key for every entry', () => {
@@ -23,6 +33,22 @@ describe('studio shortcuts', () => {
     for (const item of SHORTCUTS.filter((entry) => entry.group === 'Go to')) {
       expect(item.keys[0]).toEqual(['g']);
       expect(GO_TO[item.keys[1][0]]).toBeTruthy();
+    }
+  });
+
+  it('keeps Team to the owner and admins, in the list and in where the keys go', () => {
+    const ids = (role?: string) => shortcutsFor(role).map((item) => item.id);
+
+    for (const role of ['owner', 'admin']) {
+      expect(ids(role)).toContain('go-team');
+      expect(goTargets(role)).toEqual(GO_TO);
+    }
+
+    for (const role of ['member', undefined]) {
+      expect(ids(role)).not.toContain('go-team');
+      expect(ids(role)).toHaveLength(SHORTCUTS.length - 1);
+      expect(goTargets(role).t).toBeUndefined();
+      expect(goTargets(role).p).toBe('/projects');
     }
   });
 

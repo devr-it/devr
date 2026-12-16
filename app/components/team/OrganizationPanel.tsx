@@ -15,13 +15,19 @@ import { classNames } from '~/utils/classNames';
  * handing ownership to someone else.
  */
 
+/** What the owner decides: on Devr Cloud the organization's plan; on a self-hosted server how AI is paid for. */
+const ownerDuty = (platformRuns: boolean) =>
+  platformRuns ? 'decides the organization’s plan' : 'decides how AI is paid for';
+
 function HandOver({
   candidates,
   act,
   busy,
   transferTo,
   onTransferTo,
+  duty,
 }: {
+  duty: string;
   candidates: TeamMember[];
   act: TeamAct;
   busy: boolean;
@@ -58,7 +64,7 @@ function HandOver({
 
     const confirmed = await confirmAction({
       title: `Make ${chosen.name} the owner?`,
-      description: `${chosen.name} decides how AI is paid for and who owns the organization next. You stay on as an admin and can’t undo this yourself.`,
+      description: `${chosen.name} ${duty} and who owns the organization next. You stay on as an admin and can’t undo this yourself.`,
       confirmLabel: 'Hand over ownership',
       destructive: true,
     });
@@ -72,8 +78,8 @@ function HandOver({
   return (
     <form ref={box} onSubmit={(event) => void submit(event)} className="px-5 py-4">
       <p className="text-[13px] text-devr-elements-textSecondary">
-        The new owner decides how AI is paid for and who owns the organization next. You stay on as an admin. Enter your
-        password to confirm.
+        The new owner {duty} and who owns the organization next. You stay on as an admin. Enter your password to
+        confirm.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <label className="block min-w-0">
@@ -141,6 +147,7 @@ function LinkRow({
 }
 
 export function OrganizationPanel({
+  platformRuns = false,
   viewer,
   orgName,
   members,
@@ -150,6 +157,8 @@ export function OrganizationPanel({
   transferTo,
   onTransferTo,
 }: {
+  /** Devr Cloud: the platform runs AI, hosting and keys, so there is nothing about them here. */
+  platformRuns?: boolean;
   viewer: { id: string; role: string };
 
   /** The organization's name, or null where organizations have no name (one-team servers). */
@@ -184,7 +193,10 @@ export function OrganizationPanel({
             <span className="text-[13.5px] font-medium text-devr-elements-textPrimary">{orgName}</span>
           )}
         </Row>
-        <Row label="Owner" description="Decides how AI is paid for and who owns the organization next.">
+        <Row
+          label="Owner"
+          description={`${ownerDuty(platformRuns).replace(/^./, (first) => first.toUpperCase())} and who owns the organization next.`}
+        >
           {owner ? (
             <span className="flex min-w-0 items-center gap-2.5">
               <PersonAvatar name={owner.name} photoUrl={null} className="h-7 w-7 text-[11px]" />
@@ -218,24 +230,33 @@ export function OrganizationPanel({
         </Row>
       </Group>
 
-      <Group title="Workspace" description="Keys and hosting shared by everyone on the team.">
-        <LinkRow
-          href="/workspace-keys"
-          icon="i-ph:key"
-          label="Workspace keys"
-          description="AI, GitHub, email and other service keys the team shares."
-        />
-        <LinkRow
-          href="/settings/hosting"
-          icon="i-ph:rocket-launch"
-          label="Where your apps go"
-          description="Where apps run, and where their code and data are kept."
-        />
-      </Group>
+      {platformRuns ? null : (
+        <Group title="Workspace" description="Keys and hosting shared by everyone on the team.">
+          <LinkRow
+            href="/workspace-keys"
+            icon="i-ph:key"
+            label="Workspace keys"
+            description="AI, GitHub, email and other service keys the team shares."
+          />
+          <LinkRow
+            href="/settings/hosting"
+            icon="i-ph:rocket-launch"
+            label="Where your apps go"
+            description="Where apps run, and where their code and data are kept."
+          />
+        </Group>
+      )}
 
       <Group title="Hand over ownership">
         {isOwnerRole(viewer.role) ? (
-          <HandOver candidates={candidates} act={act} busy={busy} transferTo={transferTo} onTransferTo={onTransferTo} />
+          <HandOver
+            duty={ownerDuty(platformRuns)}
+            candidates={candidates}
+            act={act}
+            busy={busy}
+            transferTo={transferTo}
+            onTransferTo={onTransferTo}
+          />
         ) : (
           <Row
             label="Only the owner can do this"

@@ -1,4 +1,3 @@
-import { cloudExtension } from '@devr/cloud/extension';
 import { data, Form, Link, redirect, useActionData, useLoaderData, useNavigation } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from 'react-router';
 import { WhereAppsGo } from '~/components/hosting/WhereAppsGo';
@@ -25,7 +24,9 @@ import {
   nextStep,
   previousStep,
   resolveSetupStep,
+  PLATFORM_RUN_STEPS,
   SETUP_STEPS,
+  setupSteps,
   type SetupStepId,
 } from '~/lib/team/setup-steps';
 import { WORKSPACE_SERVICES, type WorkspaceKeyStatus } from '~/lib/team/workspace-keys';
@@ -35,13 +36,11 @@ import { classNames } from '~/utils/classNames';
  * First-run setup. Step 1 (create the admin) is open to anyone, but only while
  * the workspace has no admin; createFirstAdmin re-checks that under a database
  * lock. Every later step needs a signed-in admin. Revisiting /setup afterwards
- * lets an admin change keys. In Devr Cloud the AI step only says AI is
- * included: the platform's keys are used, so there is no key to enter.
+ * lets an admin change keys. Devr Cloud runs AI, hosting and connections on
+ * the platform's own accounts, so there it is only "Your account" then "Done".
  */
 
 export const meta: MetaFunction = () => [{ title: pageTitle('Set up') }, { name: 'robots', content: 'noindex' }];
-
-const STEPS = SETUP_STEPS;
 
 type StepId = SetupStepId;
 
@@ -81,6 +80,11 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   }
 
   const step: StepId = resolveSetupStep(new URL(request.url).searchParams.get('step'), status);
+
+  // Devr Cloud runs AI, hosting and connections itself: once the account exists, setup is done.
+  if (aiIncluded && PLATFORM_RUN_STEPS.includes(step)) {
+    throw redirect('/setup?step=done');
+  }
 
   return {
     aiIncluded,
@@ -144,7 +148,9 @@ export async function action({ request, context }: ActionFunctionArgs) {
       sendWelcome(mailContext(context), result.user, emailBaseUrl(env as Record<string, unknown>, request)),
     );
 
-    return redirect('/setup?step=ai', { headers: { 'Set-Cookie': sessionCookie(request, result.sessionToken) } });
+    const after = editionName(env) === 'cloud' ? 'done' : 'ai';
+
+    return redirect(`/setup?step=${after}`, { headers: { 'Set-Cookie': sessionCookie(request, result.sessionToken) } });
   }
 
   if (intent === 'ai-per-person') {
@@ -182,23 +188,23 @@ export async function action({ request, context }: ActionFunctionArgs) {
   return data({ error: 'Unknown action.', name: '', email: '' }, { status: 400 });
 }
 
-function Progress({ current }: { current: StepId }) {
-  const currentIndex = STEPS.findIndex((step) => step.id === current);
+function Progress({ current, steps }: { current: StepId; steps: ReadonlyArray<(typeof SETUP_STEPS)[number]> }) {
+  const currentIndex = steps.findIndex((step) => step.id === current);
 
   return (
     <nav aria-label="Setup progress" className="mb-8">
       <p className="mb-3 text-center text-[12px] font-medium uppercase tracking-[0.08em] text-devr-elements-textTertiary">
-        Step {currentIndex + 1} of {STEPS.length}
+        Step {currentIndex + 1} of {steps.length}
       </p>
       <ol className="flex items-center gap-2">
-        {STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = index < currentIndex;
           const active = index === currentIndex;
 
           return (
             <li
               key={step.id}
-              className={classNames('flex items-center gap-2', index < STEPS.length - 1 ? 'flex-1' : '')}
+              className={classNames('flex items-center gap-2', index < steps.length - 1 ? 'flex-1' : '')}
               aria-current={active ? 'step' : undefined}
             >
               <span
@@ -217,7 +223,7 @@ function Progress({ current }: { current: StepId }) {
                   {done ? ' (done)' : null}
                 </span>
               </span>
-              {index < STEPS.length - 1 ? (
+              {index < steps.length - 1 ? (
                 <span
                   aria-hidden="true"
                   className={classNames(
@@ -367,32 +373,6 @@ function AiStep({
   );
 }
 
-/** Fallback wording for the AI step when the platform's keys are used (the Cloud code has its own). */
-const AI_INCLUDED = {
-  title: 'AI is included',
-  subtitle: 'This server runs your builds on its own AI models, so there is no key to add.',
-  note: 'Devr picks the right model for each step.',
-};
-
-/** An edition that runs AI on the platform's keys: nothing to add here. */
-function AiIncludedStep() {
-  const copy = cloudExtension.copy.aiIncluded ?? AI_INCLUDED;
-
-  return (
-    <>
-      <StepHeader title={copy.title} subtitle={copy.subtitle} />
-      <section className="rounded-[16px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 p-5">
-        <p className="text-[13px] text-devr-elements-textSecondary">{copy.note}</p>
-      </section>
-      <footer className="mt-8 flex items-center justify-end gap-3">
-        <Link to={`/setup?step=${nextStep('ai')}`} className={primaryButtonClass}>
-          Continue
-        </Link>
-      </footer>
-    </>
-  );
-}
-
 function HostingStep() {
   return (
     <>
@@ -530,25 +510,19 @@ export default function SetupRoute() {
         <div className="mb-8 flex justify-center">
           <StudioMark size="md" />
         </div>
-        <Progress current={step} />
+        <Progress current={step} steps={setupSteps(aiIncluded)} />
         <div className="studio-glass rounded-[22px] p-6 sm:p-8 shadow-[var(--studio-shadow-lg)]">
           {step === 'account' ? (
             <AccountStep requiresCode={requiresCode} minPasswordLength={minPasswordLength} />
           ) : null}
-          {step === 'ai' ? (
-            aiIncluded ? (
-              <AiIncludedStep />
-            ) : (
-              <AiStep statuses={statuses} canSave={canSave} hasAiKey={status.hasAiKey} />
-            )
-          ) : null}
+          {step === 'ai' ? <AiStep statuses={statuses} canSave={canSave} hasAiKey={status.hasAiKey} /> : null}
           {step === 'hosting' ? <HostingStep /> : null}
           {step === 'connections' ? <ConnectionsStep statuses={statuses} canSave={canSave} /> : null}
           {step === 'done' ? (
             <DoneStep
               name={userName}
-              hasAiKey={status.hasAiKey}
-              aiPerPerson={Boolean(status.aiPerPerson)}
+              hasAiKey={aiIncluded || status.hasAiKey}
+              aiPerPerson={!aiIncluded && Boolean(status.aiPerPerson)}
               aiIncluded={aiIncluded}
             />
           ) : null}

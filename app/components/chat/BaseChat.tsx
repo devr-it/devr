@@ -7,6 +7,7 @@ import { ChatBox } from './ChatBox';
 import { ChatIntro, ChatStartOptions } from './ChatLanding';
 import { ComposerStack } from './ComposerStack';
 import { JumpToLatest } from './JumpToLatest';
+import { ViewOnlyNotice } from './ViewOnlyNotice';
 import { useWorkbenchSide, WorkbenchPane } from './WorkbenchSide';
 import type { ChatSession, ComposerSession, ToolAnswer } from './chat-screen';
 import { composerCap, COMPOSER_MIN_PX } from './chat-turns';
@@ -17,6 +18,7 @@ import { useModelCatalog } from './useModelCatalog';
 import { useSpeechInput } from './useSpeechInput';
 import { Menu } from '~/components/sidebar/Menu.client';
 import { StickToBottom } from '~/lib/hooks';
+import { useCanEdit, useProjectOwnerName } from '~/lib/hooks/useCanEdit';
 import { DOCUMENT_ACCEPT } from '~/lib/stores/chat-documents';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { classNames } from '~/utils/classNames';
@@ -27,6 +29,9 @@ const NO_EVENT = {} as UIEvent;
 function noLiveChat(_answer: ToolAnswer): never {
   throw new Error('Tool answers need a live chat; this screen has none.');
 }
+
+/** Viewers answer nothing: waiting tool calls belong to whoever is building. */
+const viewerAnswers = (_answer: ToolAnswer) => undefined;
 
 /** The composer's pictures in the shape the image helpers take. */
 function picturesOf(composer: ComposerSession | undefined): ImageAttachments {
@@ -91,6 +96,8 @@ export const BaseChat = forwardRef<HTMLDivElement, BaseChatProps>((layout, ref) 
   const dictation = useSpeechInput((heard) => composer?.type(heard));
 
   const workbench = useWorkbenchSide({ started, visible, reopened });
+  const canEdit = useCanEdit();
+  const ownerName = useProjectOwnerName();
 
   useEffect(() => {
     if (!started) {
@@ -132,11 +139,14 @@ export const BaseChat = forwardRef<HTMLDivElement, BaseChatProps>((layout, ref) 
   const sendRef = useRef(sendFromScreen);
   sendRef.current = sendFromScreen;
 
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+
   useEffect(() => {
     const listener = (event: Event) => {
       const prompt = promptFromEvent(event);
 
-      if (prompt) {
+      if (prompt && canEditRef.current) {
         sendRef.current(NO_EVENT, prompt);
       }
     };
@@ -179,12 +189,12 @@ export const BaseChat = forwardRef<HTMLDivElement, BaseChatProps>((layout, ref) 
         messages={session?.messages}
         archivedMessages={session?.archived}
         isStreaming={streaming}
-        addToolResult={answerTool}
-        append={session?.append}
+        addToolResult={canEdit ? answerTool : viewerAnswers}
+        append={canEdit ? session?.append : undefined}
         model={session?.models.model}
         provider={session?.models.provider}
         chatMode={session?.modes.chat}
-        setChatMode={session?.modes.setChat}
+        setChatMode={canEdit ? session?.modes.setChat : undefined}
       />
     );
   };
@@ -194,7 +204,12 @@ export const BaseChat = forwardRef<HTMLDivElement, BaseChatProps>((layout, ref) 
   // Pinned under the transcript once the chat runs; centred on the landing page before that.
   const placement = started ? 'sticky bottom-2 max-w-chat' : 'max-w-[42rem]';
 
-  const composerArea = (
+  // Someone who may only view the project gets a calm note where the composer would be.
+  const composerArea = !canEdit ? (
+    <div className={`z-prompt mx-auto my-auto mb-6 flex w-full flex-col gap-2 ${placement}`}>
+      <ViewOnlyNotice ownerName={ownerName} />
+    </div>
+  ) : (
     <div
       data-tour={started ? undefined : 'composer'}
       className={`z-prompt mx-auto my-auto mb-6 flex w-full flex-col gap-2 ${placement}`}

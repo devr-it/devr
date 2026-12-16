@@ -3,7 +3,7 @@ import { testConnectionService } from '~/lib/.server/connections/config';
 import { createRateLimiter, isTestableKey, testKey } from '~/lib/.server/team/key-test';
 import { clientIp, requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured } from '~/lib/.server/team/sql';
-import { effectiveKey, removeWorkspaceKey, saveWorkspaceKey } from '~/lib/.server/team/workspace-keys';
+import { effectiveKey, platformAiOnly, removeWorkspaceKey, saveWorkspaceKey } from '~/lib/.server/team/workspace-keys';
 import { isAdminRole } from '~/lib/team/roles';
 import { isWorkspaceKeyName, type WorkspaceKeyActionResult } from '~/lib/team/workspace-keys';
 
@@ -33,6 +33,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
   if (!isTeamModeConfigured(env) || !user || !isAdminRole(user.role)) {
     return json({ ok: false, intent, name, message: 'Only admins can change workspace keys.' });
+  }
+
+  // Devr Cloud runs AI, hosting, email and connections on the platform's own accounts: no keys to set.
+  if (platformAiOnly(env as Record<string, unknown>)) {
+    return json({ ok: false, intent, name, message: 'Devr runs this for you; there is nothing to set up.' });
   }
 
   if (!isWorkspaceKeyName(name)) {

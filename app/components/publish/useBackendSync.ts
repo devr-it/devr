@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { atom } from 'nanostores';
 import { useEffect, useRef } from 'react';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { chatId as currentProject } from '~/lib/persistence/useChatHistory';
 import { projectRuntime as sandboxReady } from '~/lib/project-runtime';
 import { streamingState as replyInProgress } from '~/lib/stores/streaming';
@@ -8,6 +9,7 @@ import { workbenchStore as workbench } from '~/lib/stores/workbench';
 import { BACKEND_FILE, SDK_TYPES, sdkSource } from '~/lib/team/backend-config';
 import { CONNECTIONS_FILE } from '~/lib/team/connections';
 import { WORK_DIR as ROOT } from '~/utils/constants';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Keeps the app's built-in backend in step with studio.backend.json:
@@ -88,11 +90,13 @@ export function useBackendSync() {
   const { all, text } = useProjectText(CONFIG_PATH);
   const project = useStore(currentProject);
   const replying = useStore(replyInProgress);
+  const canEdit = useCanEdit();
   const hasSrc = Object.keys(all).some((path) => path.startsWith(`${ROOT}/src/`));
   const sentKey = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!text) {
+    // The server takes these only from people who can edit the project.
+    if (!text || !canEdit) {
       backendSync.set({ status: 'none' });
       sentKey.current = null;
 
@@ -134,14 +138,14 @@ export function useBackendSync() {
         backendSync.set({ status: 'ok', devApi: reply.devApi });
       } catch (failure) {
         sentKey.current = null;
-        backendSync.set({ status: 'error', message: failure instanceof Error ? failure.message : 'Sync failed.' });
+        backendSync.set({ status: 'error', message: userMessage(failure, 'Sync failed.') });
       }
     };
 
     const pending = setTimeout(send, SETTLE_MS);
 
     return () => clearTimeout(pending);
-  }, [text, project, hasSrc, replying]);
+  }, [text, project, hasSrc, replying, canEdit]);
 }
 
 /*
@@ -150,12 +154,13 @@ export function useBackendSync() {
  */
 export function useManifestSync() {
   const { text } = useProjectText(MANIFEST_PATH);
+  const canEdit = useCanEdit();
   const project = useStore(currentProject);
   const replying = useStore(replyInProgress);
   const sentKey = useRef<string | null>(null);
 
   useEffect(() => {
-    const key = text && project && !replying ? `${project}\n${text}` : null;
+    const key = text && project && canEdit && !replying ? `${project}\n${text}` : null;
 
     if (key === null || key === sentKey.current) {
       return undefined;
@@ -176,5 +181,5 @@ export function useManifestSync() {
     const pending = setTimeout(send, SETTLE_MS);
 
     return () => clearTimeout(pending);
-  }, [text, project, replying]);
+  }, [text, project, replying, canEdit]);
 }

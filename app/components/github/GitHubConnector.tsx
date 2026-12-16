@@ -1,13 +1,17 @@
+import { githubCodeConnect } from '@devr/cloud/github-code';
 import { useStore } from '@nanostores/react';
 import { toast } from 'react-toastify';
 import { GitHubAccount, GitHubTokenForm } from './GitHubTokenForm';
 import { Group, Row, SectionHeader, secondaryButton } from '~/components/settings/ui';
 import { confirmAction } from '~/components/ui/ConfirmHost';
 import { disconnectGitHub, githubConnection } from '~/lib/github/connection';
+import { useTeamDefaults } from '~/lib/hooks/useTeamDefaults';
+import { userMessage } from '~/utils/userMessage';
 
 /** Hub → Connectors → GitHub. */
 export default function GitHubConnector() {
   const connection = useStore(githubConnection);
+  const cloud = useTeamDefaults()?.platformKeysOnly === true;
 
   return (
     <>
@@ -34,16 +38,26 @@ export default function GitHubConnector() {
               type="button"
               className={secondaryButton}
               onClick={async () => {
+                const serverKept = cloud && githubCodeConnect;
+
                 const confirmed = await confirmAction({
                   title: 'Disconnect GitHub?',
-                  description: 'The token is removed from this browser. Repositories on GitHub are not changed.',
+                  description: serverKept
+                    ? 'Devr forgets your GitHub access. Repositories on GitHub are not changed.'
+                    : 'The token is removed from this browser. Repositories on GitHub are not changed.',
                   confirmLabel: 'Disconnect',
                   destructive: true,
                 });
 
-                if (confirmed) {
-                  disconnectGitHub();
+                if (!confirmed) {
+                  return;
+                }
+
+                try {
+                  await (serverKept ? githubCodeConnect!.disconnect() : Promise.resolve(disconnectGitHub()));
                   toast.info('GitHub disconnected.');
+                } catch (failure) {
+                  toast.error(userMessage(failure, 'GitHub couldn’t be disconnected.', 'GitHub'));
                 }
               }}
             >

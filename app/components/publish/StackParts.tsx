@@ -1,11 +1,12 @@
 import { useId, useState } from 'react';
 import { toast } from 'react-toastify';
-import { ago, StatusPill } from './InfraParts';
+import { StatusPill } from './InfraParts';
 import { infraRequest } from './useInfra';
 import { StackLogos } from '~/components/hosting/StackLogos';
 import { IssueList, SlotPicker } from '~/components/hosting/WhereAppsGo';
 import { confirmAction } from '~/components/ui/ConfirmHost';
 import { ServiceLogo } from '~/components/ui/ServiceLogo';
+import { TimeAgo } from '~/components/ui/TimeAgo';
 import {
   checkStack,
   CONNECTIONS,
@@ -22,6 +23,7 @@ import {
 } from '~/lib/team/hosting';
 import type { InfraView } from '~/lib/team/infra';
 import { classNames } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Per-app "where it goes": the top of the Publish panel. With Pick for me it
@@ -73,7 +75,9 @@ export function CodeExportStatus({ summary, compact = false }: { summary: Github
           <span className="min-w-0 truncate text-devr-elements-textSecondary">{summary.where}</span>
         )}
         {summary.publishedAt && summary.status === 'published' ? (
-          <span className="shrink-0 text-devr-elements-textTertiary">{ago(summary.publishedAt)}</span>
+          <span className="shrink-0 text-devr-elements-textTertiary">
+            <TimeAgo value={summary.publishedAt} dateAfterDays={1} />
+          </span>
         ) : null}
       </div>
       {!compact && summary.error ? (
@@ -99,7 +103,7 @@ function connectionNames(ids: string[]): string {
   return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** "Needs setup: connect Railway and GitHub" / "Coming soon" for an option that can't be used yet. */
+/** "Needs setup: connect Railway and GitHub" for an option that can't be used yet. */
 function SetupNote({ option }: { option: StackOption }) {
   if (option.ready) {
     return null;
@@ -107,7 +111,7 @@ function SetupNote({ option }: { option: StackOption }) {
 
   return (
     <span className="rounded-full bg-devr-elements-background-depth-3 px-2 py-0.5 text-[11px] font-medium text-devr-elements-textTertiary">
-      {option.comingSoon ? 'Needs setup · coming soon' : `Needs setup: connect ${connectionNames(option.needsSetup)}`}
+      Needs setup: connect {connectionNames(option.needsSetup)}
     </span>
   );
 }
@@ -142,7 +146,7 @@ function useStackSaver(
 
       return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save. Try again.');
+      toast.error(userMessage(error, 'Could not save. Try again.'));
       return false;
     } finally {
       setBusy(false);
@@ -256,6 +260,7 @@ function Recommendation({
 }) {
   const { busy, send } = useStackSaver(projectId, hosting, live, onChange);
   const titleId = useId();
+  const alternatives = advice.alternatives.filter((option) => !option.comingSoon);
 
   const use = (option: StackOption) =>
     void send({ stack: option.stack }, `Saved. This app publishes to ${option.headline}.`, option.stack);
@@ -288,13 +293,13 @@ function Recommendation({
       ) : (
         <p className="mt-2 text-devr-elements-textTertiary">The owner or an admin chooses where this app goes.</p>
       )}
-      {advice.alternatives.length > 0 ? (
+      {alternatives.length > 0 ? (
         <div className="mt-3 border-t border-devr-elements-borderColor pt-2.5">
           <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-devr-elements-textTertiary">
             Other options
           </p>
           <ul className="space-y-2">
-            {advice.alternatives.map((option) => (
+            {alternatives.map((option) => (
               <li key={option.headline} className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1">
                   <span className="font-medium text-devr-elements-textPrimary">{option.headline}</span>
@@ -335,6 +340,29 @@ export function StackLine({
   const [editing, setEditing] = useState(false);
   const blocking = hosting.issues.filter((issue) => issue.level === 'error');
   const state = publishPanelState(hosting);
+
+  // Devr Cloud: Devr runs the app on its own accounts, with nothing to choose or connect.
+  if (hosting.platformRuns) {
+    return (
+      <div className="mb-3">
+        <div className="flex items-start gap-2 rounded-[12px] bg-devr-elements-background-depth-2 px-3 py-2 text-[12.5px]">
+          <span
+            aria-hidden="true"
+            className="i-ph:rocket-launch mt-0.5 shrink-0 text-accent-600 dark:text-accent-400"
+          />
+          <p className="min-w-0 flex-1 text-devr-elements-textSecondary">
+            Goes live on <span className="font-medium text-devr-elements-textPrimary">Devr</span>
+            {hosting.stack.compute === 'devr' ? ', with its data built in.' : ', on a server of its own.'}
+          </p>
+        </div>
+        {blocking.length > 0 ? (
+          <div className="mt-2">
+            <IssueList issues={blocking} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   if (state === 'ask' && hosting.advice && !editing) {
     return (

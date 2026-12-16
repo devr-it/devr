@@ -26,6 +26,7 @@ import { activateConnector, type ConnectorActivationId } from '~/lib/services/co
 import type { MCPServerConfig } from '~/lib/services/mcpService';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 type McpState = ReturnType<typeof useMCPStore.getState>;
 
@@ -181,7 +182,7 @@ function BuiltInConnectors({ onOpen, query }: { onOpen: (connector: BuiltInConne
     } catch (error) {
       setNeedsKey({
         connector,
-        error: key ? (error instanceof Error ? error.message : 'That key did not work. Check it and try again.') : '',
+        error: key ? userMessage(error, 'That key did not work. Check it and try again.') : '',
       });
     } finally {
       setBusy(null);

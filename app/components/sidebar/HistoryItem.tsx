@@ -13,13 +13,19 @@ type RowCallbacks = {
   onDuplicate?: (id: string) => void;
   onOpen?: () => void;
 };
+
+/** Without `onToggleSelection` the row cannot be picked (it stays in the list, without a checkbox). */
 type RowSelection = { selectionMode?: boolean; isSelected?: boolean; onToggleSelection?: (id: string) => void };
 type RowData = { item: storage.ChatHistoryEntry; activeChatId?: string; exportChat: (id?: string) => void };
 
-/* One project in the sidebar: a link to it, with export, duplicate, rename and delete on hover. */
+/*
+ * One project in the sidebar: a link to it, with export, duplicate, rename and delete on hover.
+ * Rename is for those who can edit it; Delete shows only when the panel passes `onDelete`.
+ */
 export function HistoryItem(props: RowData & RowCallbacks & RowSelection) {
   const { item: project, activeChatId: openId, exportChat: exportProject } = props;
   const picking = props.selectionMode ?? false;
+  const pickable = picking && Boolean(props.onToggleSelection);
   const ticked = props.isSelected ?? false;
 
   const routeParams = useParams();
@@ -77,12 +83,12 @@ export function HistoryItem(props: RowData & RowCallbacks & RowSelection) {
   const rowLook = [
     'group relative flex items-center justify-between overflow-hidden rounded-[12px] px-2 py-1.5 text-sm text-devr-elements-textPrimary transition-colors hover:bg-devr-elements-background-depth-2',
     current ? 'bg-accent-500/10 hover:bg-accent-500/12' : '',
-    picking ? 'cursor-pointer' : '',
+    pickable ? 'cursor-pointer' : '',
   ];
 
   return (
-    <div className={cx(...rowLook)} onMouseEnter={preload} onClick={picking ? flipTick : undefined}>
-      {picking ? (
+    <div className={cx(...rowLook)} onMouseEnter={preload} onClick={pickable ? flipTick : undefined}>
+      {pickable ? (
         <div className="mr-2 flex items-center" onClick={(event) => event.stopPropagation()}>
           <Tick
             id={`select-${project.id}`}
@@ -146,8 +152,12 @@ export function HistoryItem(props: RowData & RowCallbacks & RowSelection) {
                 {props.onDuplicate ? (
                   <RowAction label="Duplicate" icon="i-ph:copy" run={() => props.onDuplicate?.(project.id)} />
                 ) : null}
-                <RowAction label="Rename" icon="i-ph:pencil-fill" run={naming.toggleEditMode} />
-                <RowAction label="Delete" icon="i-ph:trash" danger run={(event) => props.onDelete?.(event)} />
+                {project.access === 'view' ? null : (
+                  <RowAction label="Rename" icon="i-ph:pencil-fill" run={naming.toggleEditMode} />
+                )}
+                {props.onDelete ? (
+                  <RowAction label="Delete" icon="i-ph:trash" danger run={(event) => props.onDelete?.(event)} />
+                ) : null}
               </div>
             </div>
           )}

@@ -185,7 +185,7 @@ function ProjectTile({
           >
             <span className="i-ph:git-fork text-[15px]" />
           </button>
-          {project.access === 'owner' ? (
+          {project.canDelete ? (
             <button
               type="button"
               aria-label={`Delete ${project.name}`}

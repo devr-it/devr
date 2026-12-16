@@ -39,6 +39,9 @@ export interface SpawnOptions {
   env?: Record<string, string | number | boolean>;
   terminal?: { cols: number; rows: number };
   output?: boolean;
+
+  /** `run`: the app's dev server, which the sandbox starts again by itself after a pause. */
+  purpose?: 'run';
 }
 
 export type FileTree = Record<
@@ -63,6 +66,40 @@ export class RuntimeError extends Error {
     this.name = 'RuntimeError';
   }
 }
+
+/** How the project's sandbox is doing, for the preview to explain. */
+export type SandboxState =
+  | { kind: 'starting' }
+  | { kind: 'running' }
+  | { kind: 'paused' }
+  | { kind: 'queued'; message: string }
+  | { kind: 'failed'; message: string; refused: boolean };
+
+export interface RuntimeHooks {
+  /** False for someone who may only view the project: they join a running sandbox and never start one. */
+  mayStart?: (project: string) => boolean;
+
+  onState?: (state: SandboxState) => void;
+
+  /** The page in the preview frame must be loaded again (its link had expired, or its server is back). */
+  onPreviewReload?: () => void;
+}
+
+/** Wait between attempts to start, and how often a start that only fails is tried. */
+const START_RETRY_MS = { first: 1000, most: 12_000 };
+const START_ATTEMPTS = 4;
+
+/** How long callers wait in line for a slot before they are told it did not work. */
+const QUEUE_WAIT_MS = 10 * 60_000;
+
+/** How seldom, at most, a paused sandbox is looked at (someone else may have resumed it). */
+const PAUSED_CHECK_MS = 30_000;
+
+/** Preview links last 12 hours; one with less than this left is replaced. */
+const LINK_LEFT_MS = 6 * 60 * 60_000;
+
+/** Another attempt may work: the network, the runner or the sandbox was not there for a moment. */
+const mayPass = (error: unknown) => !(error instanceof RuntimeError) || error.status >= 500;
 
 /* ---------- helpers ---------- */
 
@@ -159,21 +196,45 @@ export function flattenTree(
   return files;
 }
 
+/** The sandbox pings every open stream each 15 seconds; this long without a byte means the connection is dead. */
+const STREAM_SILENCE_MS = 50_000;
+
+/** `reader.read()`, or an error when nothing arrives for `silenceMs` (a laptop that slept, a dropped network). */
+async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, silenceMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const silent = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('the connection went quiet')), silenceMs);
+  });
+
+  try {
+    return await Promise.race([reader.read(), silent]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Server-sent events from a fetch response, one parsed `data:` block at a time. */
-export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+export async function* readEvents<T>(
+  body: ReadableStream<Uint8Array>,
+  silenceMs = STREAM_SILENCE_MS,
+): AsyncGenerator<T> {
   const reader = body.getReader();
+
+  // One decoder per stream: a character split over two chunks must not leak into another stream.
+  const decoder = new TextDecoder();
 
   let buffer = '';
 
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await readWithin(reader, silenceMs);
 
       if (done) {
         return;
       }
 
-      buffer += textDecoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true });
 
       let end = buffer.indexOf('\n\n');
 
@@ -189,6 +250,8 @@ export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGen
       }
     }
   } finally {
+    // Stops the request too, when the reader leaves before the end.
+    void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
@@ -203,14 +266,31 @@ export class DevrRuntime {
   private readonly _listeners = new Map<RuntimeEvent, Set<Listener>>();
   private readonly _watchers = new Set<(events: WatchEvent[]) => void>();
   private readonly _previews = new Map<number, string>();
+  private readonly _processes = new Map<string, SandboxProcess>();
   private _project: Promise<string>;
   private _started: Promise<void> | null = null;
+  private _starting = false;
+  private _following = false;
   private _closed = false;
   private _events: AbortController | null = null;
+  private _state: SandboxState | null = null;
+
+  /** Ends the wait before the next look at the event feed. */
+  private _lookNow: () => void = () => undefined;
+
+  /** When each preview's link expires. */
+  private readonly _links = new Map<number, number>();
+
+  /** Watchers that still have to hear about the files that were there before them. */
+  private readonly _unsent = new Set<(events: WatchEvent[]) => void>();
+
+  /** False with a runner from before /touch existed. */
+  private _canTouch = true;
 
   constructor(
     project: Promise<string>,
     private readonly _fetch: typeof fetch = (...args) => fetch(...args),
+    private readonly _hooks: RuntimeHooks = {},
   ) {
     this._project = project;
     this.fs = new DevrFileSystem(this);
@@ -221,19 +301,52 @@ export class DevrRuntime {
         // A watcher first hears about every file already in the sandbox (a project reopened).
         void this._sendExisting(callback);
 
-        return () => this._watchers.delete(callback);
+        return () => {
+          this._unsent.delete(callback);
+          this._watchers.delete(callback);
+        };
       },
     };
   }
 
-  /** Calls the project's sandbox; starts it (once) first. */
-  async call<T>(method: string, path: string, body?: unknown, { raw = false } = {}): Promise<T> {
+  /** Calls the project's sandbox; starts it first, and again if it was paused meanwhile. */
+  async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     await this.ready();
 
-    return this._call<T>(method, path, body, { raw });
+    let result: T;
+
+    try {
+      result = await this._call<T>(method, path, body);
+    } catch (error) {
+      if ((error as RuntimeError).code !== 'at_capacity') {
+        throw error;
+      }
+
+      // Paused, and its slot is taken: wait in line like any other start.
+      await this._restart();
+      result = await this._call<T>(method, path, body);
+    }
+
+    if (this._state?.kind === 'paused') {
+      // The call woke it.
+      this._setState({ kind: 'running' });
+      this._lookNow();
+    }
+
+    return result;
   }
 
-  private async _call<T>(method: string, path: string, body?: unknown, { raw = false } = {}): Promise<T> {
+  /** Reads something about a sandbox that should already be running; never starts one. */
+  peek<T>(path: string, options: { raw?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+    return this._call<T>('GET', path, undefined, options);
+  }
+
+  private async _call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    { raw = false, signal }: { raw?: boolean; signal?: AbortSignal } = {},
+  ): Promise<T> {
     const project = await this._project;
 
     const response = await this._fetch(`/api/sandbox/${encodeURIComponent(project)}/${path}`, {
@@ -241,6 +354,7 @@ export class DevrRuntime {
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
+      signal,
     });
 
     if (!response.ok) {
@@ -258,18 +372,154 @@ export class DevrRuntime {
     return (raw ? response : await response.json()) as T;
   }
 
-  /** Starts the sandbox and the live event feed, once. */
-  ready(): Promise<void> {
-    this._started ??= this._call('POST', 'start').then(() => {
-      void this._followEvents();
-    });
+  /** Starts the sandbox; someone who may only view the project joins it when it is already running. */
+  private async _open() {
+    if (this._hooks.mayStart?.(await this._project) ?? true) {
+      await this._call('POST', 'start');
+      return;
+    }
 
-    this._started.catch(() => {
-      // A failed start is retried by the next call.
-      this._started = null;
-    });
+    const { status } = await this._call<{ status?: string }>('GET', 'status');
+
+    if (status !== 'running') {
+      throw new RuntimeError('This project is not running right now.', 'not_running', 409);
+    }
+  }
+
+  /** Opens the sandbox and the live event feed, once. */
+  ready(): Promise<void> {
+    if (!this._started) {
+      const started = this._start();
+      this._started = started;
+
+      started.catch(() => {
+        // A failed start is retried by the next call.
+        if (this._started === started) {
+          this._started = null;
+        }
+      });
+    }
 
     return this._started;
+  }
+
+  private async _start() {
+    const until = Date.now() + QUEUE_WAIT_MS;
+
+    let failures = 0;
+    let delay = START_RETRY_MS.first;
+
+    this._starting = true;
+    this._setState({ kind: 'starting' });
+
+    try {
+      for (;;) {
+        try {
+          await this._open();
+          break;
+        } catch (error) {
+          const { message, code } = error as RuntimeError;
+          const queued = code === 'at_capacity';
+
+          failures += queued ? 0 : 1;
+
+          if (this._closed || !mayPass(error) || failures >= START_ATTEMPTS || Date.now() > until) {
+            this._setState({ kind: 'failed', message, refused: !mayPass(error) });
+            throw error;
+          }
+
+          this._setState(queued ? { kind: 'queued', message } : { kind: 'starting' });
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, START_RETRY_MS.most);
+      }
+    } finally {
+      this._starting = false;
+    }
+
+    this._setState({ kind: 'running' });
+
+    if (this._following) {
+      this._lookNow();
+    } else {
+      this._following = true;
+      void this._followEvents();
+    }
+
+    this._sendUnsent();
+  }
+
+  private _restart(): Promise<void> {
+    if (!this._starting) {
+      this._started = null;
+    }
+
+    return this.ready();
+  }
+
+  /** Starts a paused sandbox, or tries a failed start again. */
+  async resume(): Promise<void> {
+    if (this._state?.kind !== 'running') {
+      await this._restart();
+    }
+  }
+
+  private _setState(state: SandboxState) {
+    this._state = state;
+    this._hooks.onState?.(state);
+  }
+
+  /**
+   * Someone is looking at the project: keeps its sandbox running (without starting a paused one)
+   * and its preview links valid.
+   */
+  async heartbeat(): Promise<void> {
+    if (this._state?.kind !== 'running') {
+      return;
+    }
+
+    try {
+      if (this._canTouch) {
+        const { status } = await this._call<{ status?: string }>('POST', 'touch');
+
+        if (status === 'stopped') {
+          this._pause();
+          return;
+        }
+      } else {
+        await this._call('GET', 'ports');
+      }
+    } catch (error) {
+      if ((error as RuntimeError).status === 404) {
+        this._canTouch = false;
+        await this._call('GET', 'ports').catch(() => undefined);
+      }
+    }
+
+    await this.refreshPreviews();
+  }
+
+  /** Replaces preview links that run out (or, with `all`, every one of them). */
+  async refreshPreviews({ all = false } = {}): Promise<void> {
+    let expired = all;
+
+    for (const [port, expiresAt] of [...this._links]) {
+      const left = expiresAt - Date.now();
+
+      if (all || left < LINK_LEFT_MS) {
+        try {
+          await this._openLink(port);
+          expired ||= left <= 0;
+        } catch (error) {
+          console.warn('[runtime] preview link failed for port', port, (error as Error)?.message);
+        }
+      }
+    }
+
+    if (expired) {
+      this._hooks.onPreviewReload?.();
+    }
   }
 
   on(event: RuntimeEvent, listener: Listener): () => void {
@@ -317,14 +567,29 @@ export class DevrRuntime {
     }
 
     const cwd = options.cwd ? toSandboxPath(options.cwd) : '.';
-    const started = await this.call<{ id: string }>('POST', 'exec', { command: line, cwd, env });
 
-    return new SandboxProcess(this, started.id);
+    const started = await this.call<{ id: string }>('POST', 'exec', {
+      command: line,
+      cwd,
+      env,
+      ...(options.purpose ? { purpose: options.purpose } : interactive ? { purpose: 'terminal' } : {}),
+    });
+
+    const process = new SandboxProcess(this, started.id, interactive || options.purpose === 'run');
+    this._processes.set(started.id, process);
+    void process.exit.then(() => this._processes.delete(started.id));
+
+    return process;
+  }
+
+  get closed() {
+    return this._closed;
   }
 
   teardown() {
     this._closed = true;
     this._events?.abort();
+    this._lookNow();
   }
 
   /* ---- live events: files, ports, processes ---- */
@@ -336,20 +601,12 @@ export class DevrRuntime {
       this._events = new AbortController();
 
       try {
-        const project = await this._project;
-
-        const response = await this._fetch(`/api/sandbox/${encodeURIComponent(project)}/events`, {
-          signal: this._events.signal,
-          credentials: 'same-origin',
-        });
-
-        if (!response.ok || !response.body) {
-          throw new Error(`events ${response.status}`);
-        }
+        // `passive`: this feed may stay open in a hidden tab; `heartbeat` says when someone looks.
+        const response = await this.peek<Response>('events?passive=1', { raw: true, signal: this._events.signal });
 
         delay = 500;
 
-        for await (const event of readEvents<any>(response.body)) {
+        for await (const event of readEvents<any>(response.body!)) {
           await this._handle(event);
         }
       } catch (error) {
@@ -357,16 +614,75 @@ export class DevrRuntime {
           return;
         }
 
-        console.warn('[runtime] event feed interrupted; reconnecting', (error as Error)?.message);
+        const { code, message } = error as RuntimeError;
+
+        if (code === 'stopped') {
+          this._pause();
+        } else {
+          if (code === 'at_capacity' && !this._starting) {
+            this._setState({ kind: 'queued', message });
+          }
+
+          console.warn('[runtime] event feed interrupted; reconnecting', message);
+        }
       }
 
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      delay = Math.min(delay * 2, 10_000);
+      const paused = this._state?.kind === 'paused';
+
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delay);
+
+        this._lookNow = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      this._lookNow = () => undefined;
+      delay = Math.min(delay * 2, paused ? PAUSED_CHECK_MS : 10_000);
+    }
+  }
+
+  /** The sandbox was stopped: its servers and commands are gone; its files are kept. */
+  private _pause() {
+    if (this._starting || this._state?.kind === 'paused') {
+      return;
+    }
+
+    this._setState({ kind: 'paused' });
+
+    for (const port of [...this._previews.keys()]) {
+      void this._port(port, false);
+    }
+
+    for (const process of this._processes.values()) {
+      void process.check();
     }
   }
 
   private async _handle(event: any) {
-    if (event.type === 'hello') {
+    if (event.type === 'process') {
+      // The event feed is the truth about exits: a command's own stream can be cut before its last event.
+      if (event.status === 'exited') {
+        this._processes.get(event.id)?.ended(event);
+      }
+    } else if (event.type === 'hello') {
+      if (!this._starting) {
+        this._setState({ kind: 'running' });
+      }
+
+      this._sendUnsent();
+
+      const running = new Set(
+        (event.processes ?? []).filter((item: any) => item.status === 'running').map((item: any) => item.id),
+      );
+
+      // Whatever finished while the feed was down: ask, since a command may be newer than this list.
+      for (const [id, process] of this._processes) {
+        if (!running.has(id)) {
+          void process.check();
+        }
+      }
+
       const open = new Set<number>(event.ports ?? []);
 
       for (const port of [...this._previews.keys()]) {
@@ -397,6 +713,7 @@ export class DevrRuntime {
     if (!open) {
       const origin = this._previews.get(port);
       this._previews.delete(port);
+      this._links.delete(port);
 
       if (origin) {
         this._emit('port', port, 'close', origin);
@@ -405,17 +722,47 @@ export class DevrRuntime {
       return;
     }
 
+    // Reported again while it is on screen: the server came back, and the page may be an error.
+    const known = this._previews.has(port);
+
     try {
-      const link = await this._call<{ url: string; origin: string }>('POST', 'preview-link', { port, open: true });
+      const origin = await this._openLink(port);
 
-      // Sets the preview's cookie without asking the app for anything.
-      await this._fetch(link.url, { mode: 'no-cors', credentials: 'include' }).catch(() => undefined);
+      this._previews.set(port, origin);
+      this._emit('port', port, 'open', origin);
+      this._emit('server-ready', port, origin);
 
-      this._previews.set(port, link.origin);
-      this._emit('port', port, 'open', link.origin);
-      this._emit('server-ready', port, link.origin);
+      if (known) {
+        this._hooks.onPreviewReload?.();
+      }
     } catch (error) {
       console.warn('[runtime] preview link failed for port', port, (error as Error)?.message);
+    }
+  }
+
+  /** Gets a preview link and sets its cookie, without asking the app for anything. */
+  private async _openLink(port: number): Promise<string> {
+    const link = await this._call<{ url: string; origin: string; expiresAt?: string }>('POST', 'preview-link', {
+      port,
+      open: true,
+    });
+
+    await this._fetch(link.url, { mode: 'no-cors', credentials: 'include' }).catch(() => undefined);
+
+    const expiresAt = Date.parse(link.expiresAt ?? '');
+
+    if (Number.isFinite(expiresAt)) {
+      this._links.set(port, expiresAt);
+    }
+
+    return link.origin;
+  }
+
+  /** Watchers whose first list of files failed get it as soon as the sandbox answers again. */
+  private _sendUnsent() {
+    for (const callback of this._unsent) {
+      this._unsent.delete(callback);
+      void this._sendExisting(callback);
     }
   }
 
@@ -438,6 +785,10 @@ export class DevrRuntime {
         }
       }
     } catch (error) {
+      if (this._watchers.has(callback)) {
+        this._unsent.add(callback);
+      }
+
       console.warn('[runtime] could not load the project files', (error as Error)?.message);
     }
   }
@@ -543,6 +894,25 @@ class DevrFileSystem {
 
 /* ---------- processes ---------- */
 
+/** Output still arriving after a command's exit ends once nothing came for this long. */
+const LAST_OUTPUT_MS = 2000;
+
+/** Wait between attempts to follow a command again. */
+const FOLLOW_RETRY_MS = { first: 500, most: 10_000 };
+
+/** Refusals that another attempt cannot change. */
+const FINAL_STATUSES = new Set([400, 401, 403]);
+
+type ExitEvent = { exitCode?: number | null; signal?: string | null };
+
+const exitCodeOf = (event: ExitEvent) => event.exitCode ?? (event.signal ? 130 : 1);
+
+/**
+ * One command in the sandbox. Its output stream may be cut (a proxy limit, a lost network) while
+ * the command keeps running, so a stream that ends without an exit is followed again from where it
+ * stopped, and the exit is taken from whichever says it first: the stream, the event feed or the
+ * command's own state.
+ */
 class SandboxProcess implements RuntimeProcess {
   readonly output: ReadableStream<string>;
   readonly input: WritableStream<string>;
@@ -552,36 +922,36 @@ class SandboxProcess implements RuntimeProcess {
   private _flushing: Promise<void> = Promise.resolve();
   private _timer: ReturnType<typeof setTimeout> | null = null;
 
+  private _settle!: (code: number) => void;
+  private _exited = false;
+  private _closed = false;
+  private _controller!: ReadableStreamDefaultController<string>;
+
+  /** Characters of the command's output already shown; a new stream repeats them first. */
+  private _shown = 0;
+  private _outputAt = 0;
+  private _stream: AbortController | null = null;
+
   constructor(
     private readonly _runtime: DevrRuntime,
     readonly id: string,
-  ) {
-    let settle!: (code: number) => void;
-    this.exit = new Promise((resolve) => (settle = resolve));
 
-    const runtime = _runtime;
+    /** A terminal or dev server, whose stream may stay open in a hidden tab. */
+    private readonly _passive = false,
+  ) {
+    this.exit = new Promise((resolve) => (this._settle = resolve));
 
     this.output = new ReadableStream<string>({
-      async start(controller) {
-        try {
-          const response = await runtime.call<Response>('GET', `exec/${id}/stream`, undefined, { raw: true });
-
-          for await (const event of readEvents<any>(response.body!)) {
-            if (event.type === 'output') {
-              controller.enqueue(event.data);
-            } else if (event.type === 'exit') {
-              settle(event.exitCode ?? (event.signal ? 130 : 1));
-              break;
-            }
-          }
-        } catch (error) {
-          controller.enqueue(`\r\n[the sandbox connection was lost: ${(error as Error)?.message ?? 'unknown'}]\r\n`);
-          settle(1);
-        }
-
-        controller.close();
+      start: (controller) => {
+        this._controller = controller;
+      },
+      cancel: () => {
+        this._closed = true;
+        this._stream?.abort();
       },
     });
+
+    void this._follow();
 
     // Keystrokes are sent in small batches, in order.
     this.input = new WritableStream<string>({
@@ -590,6 +960,155 @@ class SandboxProcess implements RuntimeProcess {
         this._timer ??= setTimeout(() => this._flush(), 8);
       },
     });
+  }
+
+  /** The command exited. Output still on its way gets a moment to arrive. */
+  ended(event: ExitEvent) {
+    if (this._exited) {
+      return;
+    }
+
+    this._exited = true;
+    this._settle(exitCodeOf(event));
+    this._outputAt = Date.now();
+    this._finishWhenQuiet();
+  }
+
+  private _finishWhenQuiet() {
+    setTimeout(() => {
+      if (Date.now() - this._outputAt >= LAST_OUTPUT_MS) {
+        this._finish();
+      } else if (!this._closed) {
+        this._finishWhenQuiet();
+      }
+    }, LAST_OUTPUT_MS);
+  }
+
+  /** Asks the sandbox how the command is doing. True when there is nothing left to follow. */
+  async check(): Promise<boolean> {
+    if (this._exited) {
+      return true;
+    }
+
+    try {
+      const state = await this._runtime.peek<ExitEvent & { status?: string }>(`exec/${this.id}`);
+
+      if (state.status === 'exited') {
+        this.ended(state);
+        return true;
+      }
+    } catch (error) {
+      const { code, status, message } = error as RuntimeError;
+
+      // The sandbox was stopped (or started afresh since): nothing that ran in it is left.
+      if (code === 'ENOENT' || code === 'stopped') {
+        this._lost('the sandbox was paused, so this command stopped');
+        return true;
+      }
+
+      if (FINAL_STATUSES.has(status)) {
+        this._lost(`the sandbox connection was lost: ${message}`);
+        return true;
+      }
+    }
+
+    return this._exited;
+  }
+
+  private _lost(reason: string) {
+    if (!this._exited) {
+      this._enqueue(`\r\n[${reason}]\r\n`);
+      this.ended({ exitCode: 1 });
+    }
+
+    this._finish();
+  }
+
+  private async _follow() {
+    let delay = FOLLOW_RETRY_MS.first;
+
+    while (!this._closed && !this._runtime.closed) {
+      const before = this._shown;
+
+      try {
+        if (await this._readStream()) {
+          this._finish();
+          return;
+        }
+      } catch {
+        // A lost connection says nothing about the command; its own state does.
+      }
+
+      if (this._closed || (await this.check())) {
+        // `ended` closes the output shortly; a replay that was cut is not worth more waiting.
+        return;
+      }
+
+      if (this._shown > before) {
+        delay = FOLLOW_RETRY_MS.first;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, FOLLOW_RETRY_MS.most);
+    }
+  }
+
+  /** Follows the output until its stream ends; true when it ended with the command's exit. */
+  private async _readStream(): Promise<boolean> {
+    this._stream = new AbortController();
+
+    const response = await this._runtime.peek<Response>(`exec/${this.id}/stream${this._passive ? '?passive=1' : ''}`, {
+      raw: true,
+      signal: this._stream.signal,
+    });
+
+    // The sandbox repeats what it kept from the start; only the part not shown yet is new.
+    let at = 0;
+
+    for await (const event of readEvents<any>(response.body!)) {
+      if (event.type === 'output') {
+        if (event.stream === 'system') {
+          // Early output was dropped. A sandbox that does not say where pieces start repeats what it kept.
+          if (this._shown === 0) {
+            this._enqueue(event.data);
+          }
+
+          at = this._shown;
+          continue;
+        }
+
+        // Newer sandboxes say where each piece starts, which stays right once early output is dropped.
+        const start = typeof event.at === 'number' ? event.at : at;
+        at = start + event.data.length;
+        this._outputAt = Date.now();
+
+        if (at > this._shown) {
+          this._enqueue(event.data.slice(Math.max(0, this._shown - start)));
+          this._shown = at;
+        }
+      } else if (event.type === 'exit') {
+        this.ended(event);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private _enqueue(text: string) {
+    if (!this._closed) {
+      this._controller.enqueue(text);
+    }
+  }
+
+  private _finish() {
+    if (this._closed) {
+      return;
+    }
+
+    this._closed = true;
+    this._stream?.abort();
+    this._controller.close();
   }
 
   private _flush() {

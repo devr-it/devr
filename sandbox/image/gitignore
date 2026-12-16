@@ -1,0 +1,3 @@
+# Caches and environments Devr keeps next to the project, never part of it.
+/.cache/
+/.venv/

@@ -11,6 +11,7 @@ const mailer = vi.hoisted(() => ({
 }));
 
 vi.mock('~/lib/.server/email', () => ({
+  emailBaseUrl: () => 'https://studio.example.com',
   sendEmail: async (_mail: unknown, message: (typeof mailer.sent)[number]) => {
     mailer.sent.push(message);
     return { status: mailer.status };

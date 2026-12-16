@@ -10,6 +10,7 @@ type CoreAuditAction =
   | 'logout'
   | 'identity.link'
   | 'identity.unlink'
+  | 'identity.takeover'
   | 'invite.create'
   | 'invite.revoke'
   | 'invite.accept'
@@ -68,6 +69,7 @@ const CORE_LABELS: Record<CoreAuditAction, string> = {
   logout: 'Signed out',
   'identity.link': 'Connected a Google or GitHub sign-in',
   'identity.unlink': 'Disconnected a Google or GitHub sign-in',
+  'identity.takeover': 'Took over an unconfirmed signup with a verified Google or GitHub sign-in',
   'invite.create': 'Created invite',
   'invite.revoke': 'Cancelled invite',
   'invite.accept': 'Joined the team',

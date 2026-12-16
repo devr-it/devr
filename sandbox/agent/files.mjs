@@ -74,8 +74,12 @@ export async function listFiles(root, dir = '.', { depth = Infinity } = {}) {
           await walk(full, level + 1);
         }
       } else if (item.isFile()) {
-        const { size } = await fs.stat(full);
-        entries.push({ path: relativeTo(root, full), type: 'file', size });
+        // A file can go away between the listing and this look (a save replaces files by renaming).
+        const stat = await fs.stat(full).catch(() => null);
+
+        if (stat) {
+          entries.push({ path: relativeTo(root, full), type: 'file', size: stat.size });
+        }
       } else if (item.isSymbolicLink()) {
         entries.push({ path: relativeTo(root, full), type: 'link' });
       }

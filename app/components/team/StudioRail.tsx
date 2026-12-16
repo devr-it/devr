@@ -95,7 +95,7 @@ export function StudioRail() {
   return (
     <>
       <CommandPalette isAdmin={isAdminRole(user.role)} cloud={cloud} />
-      <ShortcutsSheet />
+      <ShortcutsSheet role={user.role} />
       <nav
         aria-label="Devr"
         data-tour="rail"
@@ -121,7 +121,10 @@ export function StudioRail() {
         <RailItem href="/projects" icon="i-ph:folders" label="Projects" active={pathname.startsWith('/projects')} />
         <RailItem href="/hub" icon="i-ph:graph" label="Hub" active={pathname.startsWith('/hub')} />
         <RailItem href="/apps" icon="i-ph:rocket-launch" label="Apps" active={pathname.startsWith('/apps')} />
-        <RailItem href="/team" icon="i-ph:users-three" label="Team" active={pathname.startsWith('/team')} />
+        {/* Team and access is for owners and admins; members would only be sent away from it. */}
+        {isAdminRole(user.role) ? (
+          <RailItem href="/team" icon="i-ph:users-three" label="Team" active={pathname.startsWith('/team')} />
+        ) : null}
 
         <div className="sy-rail-end mt-auto flex flex-col gap-1">
           <RailItem

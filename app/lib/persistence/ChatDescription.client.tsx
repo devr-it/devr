@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react';
 import { TooltipProvider as Tips } from '@radix-ui/react-tooltip';
 import Hint from '~/components/ui/Tooltip';
 import { useEditChatDescription as useTitleEditor } from '~/lib/hooks';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { description as savedTitle } from '~/lib/persistence';
 
 const ICON_BUTTON = 'scale-110 hover:text-devr-elements-item-contentAccent';
@@ -17,6 +18,7 @@ export function ChatDescription() {
   const title = useStore(savedTitle)!;
   const editor = useTitleEditor({ initialDescription: title, syncWithGlobalStore: true });
   const draft = editor.currentDescription;
+  const canEdit = useCanEdit();
 
   if (!title) {
     return null;
@@ -26,18 +28,21 @@ export function ChatDescription() {
     return (
       <div className="flex justify-center items-center">
         {draft}
-        <Tips>
-          <Hint tooltip="Rename chat">
-            <button
-              type="button"
-              className={`ml-2 i-ph:pencil-fill ${ICON_BUTTON}`}
-              onClick={(event) => {
-                event.preventDefault();
-                editor.toggleEditMode();
-              }}
-            />
-          </Hint>
-        </Tips>
+        {canEdit ? (
+          <Tips>
+            <Hint tooltip="Rename chat">
+              <button
+                type="button"
+                aria-label="Rename chat"
+                className={`ml-2 i-ph:pencil-fill ${ICON_BUTTON}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  editor.toggleEditMode();
+                }}
+              />
+            </Hint>
+          </Tips>
+        ) : null}
       </div>
     );
   }

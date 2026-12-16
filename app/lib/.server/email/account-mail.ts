@@ -82,7 +82,7 @@ export async function sendMemberChange(
         category: 'essential',
         dedupeKey: `member-removed:${member.id}:${at.getTime()}`,
         baseUrl,
-        render: () => memberRemovedEmail({ name: member.name }),
+        render: () => memberRemovedEmail({ name: member.name, studioUrl: baseUrl }),
       }),
     );
   }

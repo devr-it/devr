@@ -11,6 +11,7 @@ import { hasSecretKey } from '~/lib/.server/team/secrets';
 import { audit, type RequestMeta } from '~/lib/.server/team/security';
 import type { Sql, TeamEnv } from '~/lib/.server/team/sql';
 import { setByEnvironment } from '~/lib/.server/team/workspace-keys';
+import { editionName } from '~/lib/edition';
 import {
   checkStack,
   cleanChoice,
@@ -354,9 +355,22 @@ async function appSlug(sql: Sql, project: { id: string; description: string | nu
   );
 }
 
+/**
+ * Devr Cloud hosts apps on the platform's own accounts (see the edition's platform settings):
+ * Devr always picks, from what works now, and nobody chooses or connects anything.
+ */
+export function platformRunsHosting(env: Record<string, unknown>): boolean {
+  return editionName(env) === 'cloud';
+}
+
 /** Pick for me's answer for one app, with the workspace's connections. */
 export function adviceFor(needs: AppNeeds, env: TeamEnv, githubConfigOk: boolean): StackAdvice {
-  return recommendStack(needs, connectionsState(connectionStatuses(env), githubConfigOk));
+  const platform = platformRunsHosting(env as Record<string, unknown>);
+
+  // On the platform's accounts, code goes to GitHub only where its own server needs it.
+  return recommendStack(needs, connectionsState(connectionStatuses(env), githubConfigOk && !platform), {
+    onlyReady: platform,
+  });
 }
 
 /**
@@ -415,8 +429,9 @@ export async function projectHostingView(
     legacyRailway,
   });
 
+  const platform = platformRunsHosting(env as Record<string, unknown>);
   const projectChoice = cleanProjectChoice(own.choice);
-  const choice = effectiveChoice(projectChoice, own.override, workspaceWay.strategy);
+  const choice = platform ? 'pick' : effectiveChoice(projectChoice, own.override, workspaceWay.strategy);
   const advice = adviceFor(inputs.needs, env, github.ok);
   const stack = decideStack({ choice, advice, resolved: resolved.stack, hasOwnHosting: infra.live });
 
@@ -425,7 +440,7 @@ export async function projectHostingView(
 
   let codeWhere: string | null = null;
 
-  if (stack.code === 'github') {
+  if (stack.code === 'github' && !platform) {
     if (stack.compute === 'railway') {
       codeWhere = infra.repoUrl
         ? infra.repoUrl.replace(/^https:\/\/github\.com\//, '')
@@ -438,7 +453,11 @@ export async function projectHostingView(
   const issues = checkStack(stack, inputs.facts ?? undefined);
 
   for (const problem of notReady(stack, ready)) {
-    issues.push({ slot: 'compute', level: 'error', message: problem });
+    issues.push({
+      slot: 'compute',
+      level: 'error',
+      message: platform ? 'This app’s own server isn’t available right now. Try again later.' : problem,
+    });
   }
 
   // Same message twice (from the stack and from the app's files) reads as noise.
@@ -451,15 +470,16 @@ export async function projectHostingView(
     overridden: choice === 'pick' ? [] : resolved.overridden,
     workspace: resolved.workspace,
     choice,
-    inherited: projectChoice === null && choice !== 'manual',
-    mode: workspaceWay.mode,
+    inherited: platform || (projectChoice === null && choice !== 'manual'),
+    mode: platform ? 'auto' : workspaceWay.mode,
     advice,
-    needsAnswer: choice === 'pick' && projectChoice === null && workspaceWay.mode === 'ask' && !infra.live,
+    needsAnswer: !platform && choice === 'pick' && projectChoice === null && workspaceWay.mode === 'ask' && !infra.live,
     codeWhere,
     ready,
     issues: unique,
-    canChange,
+    canChange: canChange && !platform,
     github: own.export,
+    platformRuns: platform,
   };
 }
 
@@ -500,6 +520,10 @@ export async function setProjectStack(
 
   if (!canManage) {
     throw new AppError('Only the project owner or an admin can change where this app goes.', 403);
+  }
+
+  if (platformRunsHosting(env as Record<string, unknown>)) {
+    throw new AppError('Devr decides where apps run; there is nothing to choose.', 403);
   }
 
   const store = sqlHostingStore(sql);
@@ -719,10 +743,15 @@ export async function hostingByApp(
     legacyRailway,
   });
 
+  const platform = platformRunsHosting(env as Record<string, unknown>);
+
   const choices = Object.fromEntries(
     rows.map((row) => {
       const own = projects[row.project_id];
-      return [row.project_id, effectiveChoice(cleanProjectChoice(own?.choice), own?.override, way.strategy)];
+      return [
+        row.project_id,
+        platform ? 'pick' : effectiveChoice(cleanProjectChoice(own?.choice), own?.override, way.strategy),
+      ];
     }),
   );
 
@@ -755,7 +784,7 @@ export async function hostingByApp(
           })
         : resolved.stack;
       const codeWhere =
-        stack.code === 'github' && stack.compute !== 'railway' && github.ok
+        !platform && stack.code === 'github' && stack.compute !== 'railway' && github.ok
           ? describeDestination(githubDestination(github.config, row.slug))
           : null;
 

@@ -1,3 +1,4 @@
+import { CLOUD_CODE_PRESENT } from '@devr/cloud/present';
 import { describe, expect, it } from 'vitest';
 import type { TeamUser } from './auth';
 import { createRateLimiter, testKey } from './key-test';
@@ -180,7 +181,7 @@ describe('test rate limit', () => {
   });
 });
 
-describe('workspace AI keys in Devr Cloud', () => {
+describe.skipIf(!CLOUD_CODE_PRESENT)('workspace AI keys in Devr Cloud', () => {
   const saved = {
     ANTHROPIC_API_KEY: 'sk-ant-saved-1234',
     OPEN_ROUTER_API_KEY: 'sk-or-saved-5678',

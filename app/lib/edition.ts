@@ -13,10 +13,20 @@
  * Pure and safe for browser code: it only reads a value.
  */
 
+import { CLOUD_CODE_PRESENT } from '@devr/cloud/present';
+
 export type EditionName = 'cloud' | 'community';
 
-/** The edition a server runs as. Anything other than "cloud" is Community. */
+/**
+ * The edition a server runs as. Anything other than "cloud" is Community, and so is
+ * a build without the Devr Cloud code (the public tree): a stray DEVR_EDITION=cloud
+ * there must not switch on Cloud-only paths that have nothing behind them.
+ */
 export function editionName(env: unknown): EditionName {
+  if (!CLOUD_CODE_PRESENT) {
+    return 'community';
+  }
+
   const value = (env as Record<string, unknown> | null | undefined)?.DEVR_EDITION;
 
   return typeof value === 'string' && value.trim().toLowerCase() === 'cloud' ? 'cloud' : 'community';
@@ -114,6 +124,13 @@ export interface Edition {
 
   /** Logs, by name only, what the server is missing; called once per process. */
   warnIfMisconfigured(env: Record<string, unknown>): void;
+
+  /**
+   * The settings requests run on, when the edition supplies them (Devr Cloud: hosting only on the
+   * platform's own accounts, keys saved in the app ignored). Null: the server's own settings, with
+   * the keys saved on the setup pages filling gaps.
+   */
+  platformSettings(env: Record<string, unknown>): Record<string, unknown> | null;
 }
 
 const notFound = () => Response.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -130,4 +147,5 @@ export const COMMUNITY_EDITION: Edition = Object.freeze({
   health: () => null,
   unavailable: () => null,
   warnIfMisconfigured: () => undefined,
+  platformSettings: () => null,
 });

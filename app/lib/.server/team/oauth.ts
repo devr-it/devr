@@ -1,5 +1,6 @@
 import { isHttps } from './auth';
 import { constantTimeEqual, randomToken } from './password';
+import { configuredOrigin, isLoopback } from './public-origin';
 import { normalizeEmail } from './sql';
 import { isOAuthProvider, parseIntent, safeReturnPath, type OAuthIntent, type OAuthProvider } from '~/lib/team/oauth';
 
@@ -73,9 +74,6 @@ const REAL_ENDPOINTS: ProviderEndpoints = Object.freeze({
   githubApi: 'https://api.github.com',
 });
 
-const isLoopback = (hostname: string) =>
-  hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname.endsWith('.localhost');
-
 /**
  * The providers' real addresses. For end-to-end tests on a developer machine,
  * DEVR_OAUTH_FAKE_PROVIDER may point every call at a local fake provider, but
@@ -112,27 +110,11 @@ export function providerEndpoints(env: Record<string, unknown>): ProviderEndpoin
 
 /**
  * This server's public origin, for the callback address: PUBLIC_HOST
- * ("devr.it" → https://devr.it; plain http only for a local address), else
+ * ("devr.example.com" → https://devr.example.com; plain http only for a local address), else
  * the request's own URL. Forwarded headers are never consulted.
  */
 export function publicOrigin(env: Record<string, unknown>, request: Request): string {
-  const configured = text(env.PUBLIC_HOST);
-
-  if (configured) {
-    try {
-      const url = new URL(configured.includes('://') ? configured : `https://${configured}`);
-
-      if (url.protocol === 'http:' && isLoopback(url.hostname)) {
-        return url.origin;
-      }
-
-      return `https://${url.host}`;
-    } catch {
-      // fall through to the request's own address
-    }
-  }
-
-  return new URL(request.url).origin;
+  return configuredOrigin(env) ?? new URL(request.url).origin;
 }
 
 export function callbackUrl(env: Record<string, unknown>, request: Request, provider: OAuthProvider): string {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Workbench } from './Workbench.client';
 import { TOGGLE_TERMINAL_EVENT } from '~/components/team/studio-events';
 import { chatStore } from '~/lib/stores/chat';
+import { rememberAccess, sharedSandbox, showAccessFor } from '~/lib/stores/collab';
 import { visualFileChange } from '~/lib/stores/visual-edits';
 
 const store = await vi.hoisted(async () => {
@@ -179,5 +180,21 @@ describe('Workbench', () => {
     });
 
     expect(screen.getByLabelText('2 changed')).toBeInTheDocument();
+  });
+
+  it('has no logs or terminal for a viewer of a shared sandbox', () => {
+    rememberAccess({ chatId: 'shared', access: 'view' });
+    showAccessFor('shared');
+    sharedSandbox.set(true);
+
+    const { unmount } = render(<Workbench chatStarted />);
+    expect(screen.queryByText('Logs')).toBeNull();
+    unmount();
+
+    // In the browser's own runtime the copy is theirs to run.
+    sharedSandbox.set(false);
+    render(<Workbench chatStarted />);
+    expect(screen.getByText('Logs')).toBeInTheDocument();
+    showAccessFor(undefined);
   });
 });

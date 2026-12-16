@@ -4,8 +4,17 @@
  * the preview never shows a spinner without saying what is happening.
  */
 
-/** How long a started dev server may take before the preview explains and retries once. */
+import type { SandboxState } from '~/lib/devr-runtime/runtime';
+
+/** How long a started dev server may take before the preview explains and starts it again. */
 export const BOOT_WATCHDOG_MS = 45_000;
+
+/** How soon a crashed dev server is started again the first time. */
+const CRASH_RETRY_MS = 2_000;
+
+/** The longest wait between two tries, and the factor each try waits longer by. */
+const MOST_RETRY_MS = 5 * 60_000;
+const RETRY_GROWTH = 2;
 
 export interface BootProcess {
   processId: string;
@@ -14,6 +23,9 @@ export interface BootProcess {
   startedAt: number;
   output: string;
   exitCode?: number;
+
+  /** Someone (or the AI) stopped it on purpose: it stays stopped. */
+  stopped?: boolean;
 }
 
 export type BootStatus =
@@ -94,7 +106,11 @@ export function bootStatus(options: {
         kind: 'failed',
         line:
           failureLine(run.output) ??
-          (run.exitCode === 0 ? 'The app stopped on its own.' : `The app stopped with code ${run.exitCode}.`),
+          (run.stopped
+            ? 'The app was stopped.'
+            : run.exitCode === 0
+              ? 'The app stopped on its own.'
+              : `The app stopped with code ${run.exitCode}.`),
       };
     }
 
@@ -114,20 +130,21 @@ export function bootStatus(options: {
 }
 
 /**
- * Whether to restart the dev server once: it was started at least
- * BOOT_WATCHDOG_MS ago (or already died), no install is running, the preview
- * is still not live, and this process is neither retried already nor a retry itself.
+ * Whether to start the dev server again: it was started BOOT_WATCHDOG_MS ago
+ * (or already died), no install is running, the preview is still not live, and
+ * nobody stopped it on purpose. Each of the `attempts` so far makes the next
+ * one wait longer, so an app that cannot start yet is tried ever more seldom.
  */
 export function shouldRetryBoot(options: {
   previewReady: boolean;
   run?: BootProcess;
   install?: BootProcess;
-  retried: ReadonlySet<string>;
+  attempts: number;
   now: number;
 }): boolean {
-  const { previewReady, run, install, retried, now } = options;
+  const { previewReady, run, install, attempts, now } = options;
 
-  if (previewReady || !run || retried.has(run.processId)) {
+  if (previewReady || !run || run.stopped) {
     return false;
   }
 
@@ -137,7 +154,44 @@ export function shouldRetryBoot(options: {
 
   const crashed = run.exitCode !== undefined && run.exitCode !== 0;
 
-  return now - run.startedAt >= BOOT_WATCHDOG_MS || (crashed && now - run.startedAt >= 2_000);
+  const first = crashed ? CRASH_RETRY_MS : BOOT_WATCHDOG_MS;
+
+  return now - run.startedAt >= Math.min(first * RETRY_GROWTH ** attempts, MOST_RETRY_MS);
+}
+
+/** What the preview says when the project's sandbox itself is not running; null when it is. */
+export function describeSandbox(
+  sandbox: SandboxState | null,
+): { title: string; detail: string; spinner: boolean; action?: string } | null {
+  switch (sandbox?.kind) {
+    case 'paused':
+      return {
+        title: 'Paused',
+        detail: 'Nobody used this project for a while, so its server was paused. Your files are safe.',
+        spinner: false,
+        action: 'Resume',
+      };
+    case 'queued':
+      return {
+        title: 'All preview slots are busy — you’re in line',
+        detail: 'Your app opens here as soon as a slot is free.',
+        spinner: true,
+      };
+    case 'failed':
+      // No access, or signed out: another try gives the same answer, which says why.
+      if (sandbox.refused) {
+        return { title: 'The preview can’t be opened', detail: sandbox.message, spinner: false };
+      }
+
+      return {
+        title: 'This project’s server did not start',
+        detail: 'Devr keeps trying.',
+        spinner: false,
+        action: 'Try again now',
+      };
+    default:
+      return null;
+  }
 }
 
 /** Plain words for each boot state; a spinner always comes with a reason. */

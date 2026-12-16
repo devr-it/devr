@@ -11,6 +11,7 @@ import {
   type CookieJar,
   type KeyValueStore,
 } from './backup';
+import { OLD_NAME } from '~/lib/common/old-name';
 
 function memoryStore(initial: Record<string, string> = {}): KeyValueStore & { data: Record<string, string> } {
   const data = { ...initial };
@@ -131,5 +132,13 @@ describe('backup files', () => {
 
   it('names files by kind and date', () => {
     expect(backupFileName('chats', new Date('2026-12-15T12:00:00Z'))).toBe('devr-chats-2026-12-15.json');
+  });
+
+  it('reads a backup made under the product’s previous name, and no other format', () => {
+    const chat = { id: '1', messages: [], timestamp: '2025-01-01T00:00:00.000Z' };
+    const backup = (format: string) => JSON.stringify({ format, version: 1, chats: [chat] });
+
+    expect(parseBackup(backup(`${OLD_NAME}-backup`)).chats).toHaveLength(1);
+    expect(() => parseBackup(backup('other-backup'))).toThrow('not a Devr backup');
   });
 });

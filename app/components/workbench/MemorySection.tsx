@@ -1,4 +1,5 @@
 import { useStore } from '@nanostores/react';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { MEMORY_FILE, MEMORY_PATH, parseTasks, readMemory } from '~/lib/team/project-memory';
 
@@ -30,6 +31,11 @@ export function MemorySection() {
   const files = useStore(workbenchStore.files);
   const memory = readMemory(files);
   const tasks = parseTasks(memory);
+  const canEdit = useCanEdit();
+
+  if (memory === null && !canEdit) {
+    return <p className="text-[13px] text-devr-elements-textSecondary">No {MEMORY_FILE} yet.</p>;
+  }
 
   if (memory === null) {
     return (

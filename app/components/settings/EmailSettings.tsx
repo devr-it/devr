@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { Group, Row, secondaryButton, SkeletonRows, StatusPill, type StatusTone } from './ui';
 import { Switch } from '~/components/ui/Switch';
 import { TimeAgo } from '~/components/ui/TimeAgo';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Settings → Account → Email. Everyone chooses the optional email they get
@@ -104,7 +105,7 @@ export function EmailSettings() {
       setState((current) => (current ? { ...current, preferences } : current));
       toast.success('Email preferences saved');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Couldn’t save. Try again.');
+      toast.error(userMessage(error, 'Couldn’t save. Try again.'));
     } finally {
       setSaving(false);
     }
@@ -128,7 +129,7 @@ export function EmailSettings() {
 
       toast.success(body?.message ?? 'Test email sent.');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The test email didn’t go out.');
+      toast.error(userMessage(error, 'The test email didn’t go out.'));
     } finally {
       setTesting(false);
       void load();

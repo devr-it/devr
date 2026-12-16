@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Preview } from './Preview';
 import { BLANK_PAGE_TITLE } from './preview-model';
 import { WINDOW_SIZES } from './preview-window';
+import { rememberAccess, sharedSandbox, showAccessFor } from '~/lib/stores/collab';
+import { previewReloads, sandboxControls } from '~/lib/stores/sandbox';
 
 const stores = await vi.hoisted(async () => {
   const { atom } = await import('nanostores');
@@ -164,6 +166,43 @@ describe('Preview', () => {
     expect(screen.queryByTitle('Drag to resize width')).not.toBeInTheDocument();
   });
 
+  it('gets a fresh link when the page in the frame says it ran out, but not over and over', () => {
+    const refreshPreviews = vi.fn(async () => undefined);
+    sandboxControls.set({ resume: async () => undefined, refreshPreviews });
+    stores.previews.set([server(3000)]);
+    render(<Preview />);
+
+    const say = (status: string, source: MessageEventSource | null = frame().contentWindow) =>
+      act(
+        () =>
+          void window.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'DEVR_PREVIEW_STATUS', status }, source }),
+          ),
+      );
+
+    say('expired', window);
+    say('starting');
+    expect(refreshPreviews).not.toHaveBeenCalled();
+
+    say('expired');
+    say('locked');
+    expect(refreshPreviews).toHaveBeenCalledTimes(1);
+    sandboxControls.set(null);
+  });
+
+  it('loads the page again when asked to, and says it is opening until it has loaded', () => {
+    stores.previews.set([server(3000)]);
+    render(<Preview />);
+
+    expect(screen.getByText('Opening your app…')).toBeInTheDocument();
+    fireEvent.load(frame());
+    expect(screen.queryByText('Opening your app…')).not.toBeInTheDocument();
+
+    const assigned = vi.spyOn(frame(), 'src', 'set');
+    act(() => previewReloads.set(previewReloads.get() + 1));
+    expect(assigned).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a blank page from the app, and ignores other windows', () => {
     stores.previews.set([server(3000)]);
     render(<Preview />);
@@ -179,5 +218,34 @@ describe('Preview', () => {
       window.dispatchEvent(new MessageEvent('message', { data: report, source: frame().contentWindow }));
     });
     expect(stores.actionAlert.get()).toMatchObject({ title: BLANK_PAGE_TITLE, description: 'main.tsx failed to load' });
+  });
+
+  it('lets a viewer use the app but not edit it, test it or send parts of it to the chat', () => {
+    rememberAccess({ chatId: 'shared', access: 'view' });
+    showAccessFor('shared');
+    stores.previews.set([server(3000)]);
+
+    const { unmount } = render(<Preview />);
+
+    expect(frame()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByTitle(/^Test the app/)).toBeNull();
+    unmount();
+
+    showAccessFor(undefined);
+    render(<Preview />);
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByTitle(/^Test the app/)).toBeInTheDocument();
+  });
+
+  it('tells a viewer of a shared sandbox that the app is not running, instead of starting it', () => {
+    rememberAccess({ chatId: 'shared', access: 'view' });
+    showAccessFor('shared');
+    sharedSandbox.set(true);
+    render(<Preview />);
+    expect(screen.getByRole('status')).toHaveTextContent('isn’t running right now');
+
+    sharedSandbox.set(false);
+    showAccessFor(undefined);
   });
 });

@@ -8,9 +8,6 @@
  * plain-text part, so the two never drift apart. Every value is escaped.
  */
 
-export const LOGO_URL = 'https://devr.it/icon-512.png';
-export const SITE_URL = 'https://devr.it';
-
 export type EmailBlock =
   | { type: 'p'; text: string; strong?: string[] }
   | { type: 'button'; label: string; url: string }
@@ -29,6 +26,12 @@ export interface EmailContent {
   /** Optional mail: the one-click unsubscribe link and the preferences page. */
   unsubscribeUrl?: string | null;
   preferencesUrl?: string | null;
+
+  /**
+   * This Devr's own address, for the logo and the footer link. Left out: the address of the first
+   * button, which leads back to this Devr. Set it when the button leads elsewhere or there is none.
+   */
+  siteUrl?: string | null;
 
   /** Why this person got the email, e.g. "You're receiving this because you're an admin of …". */
   reason?: string;
@@ -112,9 +115,20 @@ function blockText(block: EmailBlock): string {
   }
 }
 
+/** The origin the logo and footer link use, or null when the email names no address. */
+function siteOrigin(content: EmailContent): string | null {
+  const button = content.blocks.find((block) => block.type === 'button');
+  const url = safeUrl(content.siteUrl ?? (button?.type === 'button' ? button.url : ''));
+
+  return url === '#' ? null : new URL(url).origin;
+}
+
 export function renderEmail(content: EmailContent): RenderedEmail {
   const unsubscribe = content.unsubscribeUrl ? safeUrl(content.unsubscribeUrl) : null;
   const preferences = content.preferencesUrl ? safeUrl(content.preferencesUrl) : null;
+
+  const site = siteOrigin(content);
+  const siteName = site ? new URL(site).host : '';
 
   const footerLinks = [
     unsubscribe
@@ -123,7 +137,9 @@ export function renderEmail(content: EmailContent): RenderedEmail {
     preferences
       ? `<a href="${escapeHtml(preferences)}" style="color:#6e6e73;text-decoration:underline" class="devr-muted">Email preferences</a>`
       : '',
-    `<a href="${SITE_URL}" style="color:#6e6e73;text-decoration:underline" class="devr-muted">devr.it</a>`,
+    site
+      ? `<a href="${escapeHtml(site)}" style="color:#6e6e73;text-decoration:underline" class="devr-muted">${escapeHtml(siteName)}</a>`
+      : '',
   ].filter(Boolean);
 
   const html = `<!DOCTYPE html>
@@ -157,7 +173,7 @@ export function renderEmail(content: EmailContent): RenderedEmail {
 <tr><td align="center" style="padding:32px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
 <tr><td style="padding:0 4px 18px">
-<a href="${SITE_URL}" style="text-decoration:none"><img src="${LOGO_URL}" width="36" height="36" alt="Devr" style="display:block;border:0;border-radius:9px;width:36px;height:36px"></a>
+${site ? `<a href="${escapeHtml(site)}" style="text-decoration:none"><img src="${escapeHtml(site)}/icon-512.png" width="36" height="36" alt="Devr" style="display:block;border:0;border-radius:9px;width:36px;height:36px"></a>` : `<span style="font-family:${FONT};font-size:17px;font-weight:700;color:#111111" class="devr-strong">Devr</span>`}
 </td></tr>
 <tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid #e5e5ea;border-radius:16px;padding:36px 36px 24px;font-family:${FONT}" class="devr-card devr-card-pad">
 <h1 style="margin:0 0 16px;font-family:${FONT};font-size:22px;line-height:30px;font-weight:700;letter-spacing:-0.01em;color:#111111" class="devr-heading">${escapeHtml(content.heading)}</h1>
@@ -178,7 +194,7 @@ ${content.reason ? `<p style="margin:0 0 8px">${escapeHtml(content.reason)}</p>`
     content.reason ?? '',
     unsubscribe ? `Unsubscribe: ${unsubscribe}` : '',
     preferences ? `Email preferences: ${preferences}` : '',
-    'Devr · https://devr.it',
+    site ? `Devr · ${site}` : 'Devr',
   ].filter(Boolean);
 
   const text = [content.heading, '', ...content.blocks.flatMap((block) => [blockText(block), '']), '--', ...footerText]

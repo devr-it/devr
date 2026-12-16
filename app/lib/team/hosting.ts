@@ -1074,6 +1074,9 @@ export interface ProjectHostingView {
   /** Owner or admin: may change this app's slots. */
   canChange: boolean;
   github: GithubExportSummary | null;
+
+  /** Devr Cloud: Devr decides where the app runs, on its own accounts; there is nothing to choose or connect. */
+  platformRuns?: boolean;
 }
 
 export interface TestCheck {

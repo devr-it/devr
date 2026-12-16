@@ -23,8 +23,56 @@ export interface PresentUser {
   generating: boolean;
 }
 
-/** Access to the project last loaded from the server, keyed by its chat id. */
-export const projectAccess = atom<{ chatId: string; access: ProjectAccess } | null>(null);
+export interface ProjectGrant {
+  chatId: string;
+  access: ProjectAccess;
+
+  /** Who to ask for edit access, when the server said. */
+  ownerName?: string;
+}
+
+/** The person's access to the project on screen; null for a new chat or one kept in this browser. */
+export const projectAccess = atom<ProjectGrant | null>(null);
+
+/*
+ * Projects are also read ahead of time (hovering a sidebar row) and to be copied or renamed,
+ * so what the server said about each is kept, and only the open one's goes into projectAccess.
+ */
+const grants = new Map<string, ProjectGrant>();
+
+let openProject: string | undefined;
+
+/** Notes the access the server reported for a project. */
+export function rememberAccess(grant: ProjectGrant) {
+  grants.set(grant.chatId, grant);
+
+  if (grant.chatId === openProject) {
+    projectAccess.set(grant);
+  }
+}
+
+/** Follows the project on screen (useChatHistory calls this whenever it changes). */
+export function showAccessFor(chatId: string | undefined) {
+  openProject = chatId;
+  projectAccess.set((chatId && grants.get(chatId)) || null);
+}
+
+/** Whether the person may change the open project; without a grant (a new chat, a local project) it is theirs. */
+export function canEditProject(grant: Pick<ProjectGrant, 'access'> | null | undefined): boolean {
+  return !grant || grant.access === 'owner' || grant.access === 'edit';
+}
+
+/** The same check for a project that may not be on screen yet. */
+export function canEditProjectId(chatId: string): boolean {
+  return canEditProject(grants.get(chatId));
+}
+
+/**
+ * This page runs projects in shared Devr Sandboxes (set when one boots). Only people who can
+ * edit a project may start or change its sandbox; in the in-browser runtime everyone has their own copy.
+ */
+export const sharedSandbox = atom(false);
+
 export const saveConflict = atom<SaveConflict | null>(null);
 export const presentUsers = atom<PresentUser[]>([]);
 

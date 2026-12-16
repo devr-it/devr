@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MEMORY_CHARS, MEMORY_PATH, memoryPrompt, parseTasks, readMemory } from './project-memory';
+import { MAX_MEMORY_CHARS, MEMORY_PATH, OLD_MEMORY_PATH, memoryPrompt, parseTasks, readMemory } from './project-memory';
 
 const memory = `# Orders
 
@@ -20,6 +20,13 @@ describe('project memory', () => {
     expect(readMemory({ [MEMORY_PATH]: { type: 'file', content: 'hi' } })).toBe('hi');
     expect(readMemory({ [MEMORY_PATH]: { type: 'folder' } })).toBeNull();
     expect(readMemory(undefined)).toBeNull();
+  });
+
+  it('reads the file under its old name only while there is no devr.md', () => {
+    const old = { [OLD_MEMORY_PATH]: { type: 'file', content: 'old' } };
+
+    expect(readMemory(old)).toBe('old');
+    expect(readMemory({ ...old, [MEMORY_PATH]: { type: 'file', content: 'new' } })).toBe('new');
   });
 
   it('parses the Tasks checklist only', () => {

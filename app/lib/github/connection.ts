@@ -1,4 +1,5 @@
 import { atom, computed } from 'nanostores';
+import type { ComponentType } from 'react';
 import { getViewer, type GitHubUser } from './api';
 import { removeSecureCookie } from '~/lib/api/secure-cookies';
 
@@ -52,6 +53,22 @@ export async function connectGitHub(token: string): Promise<GitHubConnection> {
   githubConnection.set(connection);
 
   return connection;
+}
+
+/**
+ * A GitHub connection the server keeps for the person (Devr Cloud's "Connect GitHub"): held in
+ * memory for this page only, never written to the browser's storage.
+ */
+export function adoptServerConnection(connection: GitHubConnection | null) {
+  githubConnection.set(connection);
+}
+
+/** Devr Cloud's "Connect GitHub" (GitHub's own sign-in, repo access asked for only then); null in Community. */
+export interface GitHubCodeConnect {
+  Connect: ComponentType<{ submitLabel?: string }>;
+
+  /** Forgets the person's GitHub access on the server and in this page. */
+  disconnect(): Promise<void>;
 }
 
 export function disconnectGitHub() {

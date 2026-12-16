@@ -1,5 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
-import { hostingSettingsView, saveHostingSettings, testHostingConnection } from '~/lib/.server/hosting/service';
+import {
+  hostingSettingsView,
+  platformRunsHosting,
+  saveHostingSettings,
+  testHostingConnection,
+} from '~/lib/.server/hosting/service';
 import { sqlHostingStore } from '~/lib/.server/infra/hosting-store';
 import { AppError } from '~/lib/.server/team/apps';
 import { createRateLimiter } from '~/lib/.server/team/key-test';
@@ -45,6 +50,11 @@ function adminOnly(context: LoaderFunctionArgs['context']) {
     return {
       response: Response.json({ error: 'Only admins can change where apps go.' }, { status: 403, headers: NO_STORE }),
     };
+  }
+
+  // Devr Cloud hosts apps on the platform's own accounts: there is nothing here to see or set.
+  if (platformRunsHosting(env as Record<string, unknown>)) {
+    return { response: Response.json({ error: 'Not found' }, { status: 404, headers: NO_STORE }) };
   }
 
   return { env, user };

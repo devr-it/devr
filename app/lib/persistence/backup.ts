@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from './useChatHistory';
+import { OLD_NAME } from '~/lib/common/old-name';
 
 /*
  * Backups of what Devr keeps in this browser: chats and preferences.
@@ -9,6 +10,9 @@ import type { ChatHistoryItem } from './useChatHistory';
 
 export const BACKUP_FORMAT = 'devr-backup';
 export const BACKUP_VERSION = 1;
+
+/** What backups made before the product was called Devr say. */
+const OLD_BACKUP_FORMAT = `${OLD_NAME}-backup`;
 
 /** Preferences kept in localStorage. Anything not listed is never read or written. */
 export const PREFERENCE_STORAGE_KEYS = [
@@ -165,7 +169,7 @@ export function parseBackup(text: string): { chats: ChatHistoryItem[]; preferenc
     throw new Error('This file is not a Devr backup.');
   }
 
-  if (data.format !== undefined && data.format !== BACKUP_FORMAT) {
+  if (data.format !== undefined && data.format !== BACKUP_FORMAT && data.format !== OLD_BACKUP_FORMAT) {
     throw new Error('This file is not a Devr backup.');
   }
 

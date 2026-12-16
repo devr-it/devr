@@ -3,12 +3,13 @@ import type { TeamUser } from './auth';
 import { hashPassword } from './password';
 import { audit, type RequestMeta } from './security';
 import type { Sql } from './sql';
-import { getProjectAccess } from './store';
+import { getProjectAccess, type ProjectAccess } from './store';
 import type { BackendConfig } from '~/lib/team/backend-config';
 
 /*
  * Studio-side management of an app's built-in backend (Apps → Users & data).
- * Any team member may manage Dev; Prod is limited to the project owner and admins.
+ * Anyone who can edit the project manages Dev; Prod (real customers' users, data
+ * and files) is seen and managed only by the project owner and admins.
  */
 
 export interface AppAdminUser {
@@ -28,6 +29,9 @@ export interface AppAdminState {
   app: { id: string; slug: string; name: string; projectRef: string };
   env: AppEnv;
   canManage: boolean;
+
+  /** May see and change Prod (its tab is shown only then). */
+  canManageProd: boolean;
   config: BackendConfig | null;
   users: AppAdminUser[];
   collections: { name: string; count: number }[];
@@ -89,9 +93,33 @@ export async function loadApp(sql: Sql, slug: unknown) {
 }
 
 /** Dev: anyone who can edit the project. Prod: the project owner or an admin. */
-async function canManage(sql: Sql, user: TeamUser, app: { project_id: string }, env: AppEnv) {
-  const access = await getProjectAccess(sql, user, app.project_id);
+function managesEnv(access: ProjectAccess, env: AppEnv) {
   return env === 'dev' ? access === 'owner' || access === 'edit' : access === 'owner';
+}
+
+async function canManage(sql: Sql, user: TeamUser, app: { project_id: string }, env: AppEnv) {
+  return managesEnv(await getProjectAccess(sql, user, app.project_id), env);
+}
+
+export const PROD_DATA_FORBIDDEN = 'Only the project owner or an admin can see Prod’s users and data.';
+
+/*
+ * Who may look at an environment's users, records and files. Dev: anyone with
+ * access to the project. Prod holds real customers' data, so only those who may
+ * manage Prod see it (the same rule as changing it).
+ */
+async function requireDataAccess(sql: Sql, user: TeamUser, app: { project_id: string }, env: AppEnv) {
+  const access = await getProjectAccess(sql, user, app.project_id);
+
+  if (access === 'none') {
+    return null;
+  }
+
+  if (env === 'prod' && !managesEnv(access, 'prod')) {
+    throw new AppError(PROD_DATA_FORBIDDEN, 403);
+  }
+
+  return access;
 }
 
 export async function loadConfig(sql: Sql, appId: string, env: AppEnv): Promise<BackendConfig | null> {
@@ -117,7 +145,9 @@ export async function getAppAdmin(
   const env: AppEnv = envInput === 'prod' ? 'prod' : 'dev';
   const app = await loadApp(sql, slug);
 
-  if ((await getProjectAccess(sql, user, app.project_id)) === 'none') {
+  const access = await requireDataAccess(sql, user, app, env);
+
+  if (!access) {
     throw new AppError('Unknown app.', 404);
   }
 
@@ -212,7 +242,8 @@ export async function getAppAdmin(
     },
     app: { id: app.id, slug: app.slug, name: app.description || app.name, projectRef: app.project_ref },
     env,
-    canManage: await canManage(sql, user, app, env),
+    canManage: managesEnv(access, env),
+    canManageProd: managesEnv(access, 'prod'),
     config,
     users: users.map((row) => ({
       id: row.id,
@@ -239,7 +270,7 @@ export async function getAppFile(sql: Sql, user: TeamUser, slug: unknown, envInp
   const env: AppEnv = envInput === 'prod' ? 'prod' : 'dev';
   const app = await loadApp(sql, slug);
 
-  if ((await getProjectAccess(sql, user, app.project_id)) === 'none' || typeof fileId !== 'string') {
+  if (!(await requireDataAccess(sql, user, app, env)) || typeof fileId !== 'string') {
     throw new AppError('File not found.', 404);
   }
 

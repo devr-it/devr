@@ -3,8 +3,9 @@ import { saveBudgets, savePersonLimits } from '~/lib/.server/team/ai-usage';
 import { requestMeta } from '~/lib/.server/team/security';
 import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
 import { loadRows, scopedQuery, usageAnalytics } from '~/lib/.server/team/usage-analytics';
+import { editionName } from '~/lib/edition';
 import { isAdminRole } from '~/lib/team/roles';
-import { analyticsCsv, parseAnalyticsQuery } from '~/lib/team/usage-analytics';
+import { analyticsCsv, parseAnalyticsQuery, rowsWithoutModels, withoutModels } from '~/lib/team/usage-analytics';
 
 /*
  * AI usage (Settings → Usage):
@@ -43,13 +44,17 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   }
 
   const url = new URL(request.url);
-  const query = parseAnalyticsQuery(url.searchParams);
+
+  // Devr Cloud picks the AI for its customers: no service or model in what they see, or filter by.
+  const platformPicks = editionName(checked.env) === 'cloud';
+  const asked = parseAnalyticsQuery(url.searchParams);
+  const query = platformPicks ? { ...asked, provider: '', model: '' } : asked;
 
   try {
     if (url.searchParams.get('format') === 'csv') {
       const rows = await withSql(checked.env, (sql) => loadRows(sql, scopedQuery(checked.user, query)));
 
-      return new Response(analyticsCsv(rows), {
+      return new Response(analyticsCsv(platformPicks ? rowsWithoutModels(rows) : rows), {
         headers: {
           ...NO_STORE,
           'Content-Type': 'text/csv; charset=utf-8',
@@ -58,9 +63,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       });
     }
 
-    return Response.json(await withSql(checked.env, (sql) => usageAnalytics(sql, checked.user, query)), {
-      headers: NO_STORE,
-    });
+    const view = await withSql(checked.env, (sql) => usageAnalytics(sql, checked.user, query));
+
+    return Response.json(platformPicks ? withoutModels(view) : view, { headers: NO_STORE });
   } catch (error) {
     return fail(error);
   }

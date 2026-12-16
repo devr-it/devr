@@ -7,6 +7,7 @@ import {
   DEFAULT_SECTION,
   isAdminSection,
   isCloudSection,
+  isSelfHostedSection,
   isTeamSection,
   resolveSection,
   SETTINGS_SECTIONS,
@@ -65,7 +66,8 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     section &&
     ((isAdminSection(section) && (!teamMode || !isAdminRole(user?.role))) ||
       (isTeamSection(section) && !teamMode) ||
-      (isCloudSection(section) && !cloud))
+      (isCloudSection(section) && !cloud) ||
+      (isSelfHostedSection(section) && cloud))
   ) {
     throw redirect('/settings');
   }

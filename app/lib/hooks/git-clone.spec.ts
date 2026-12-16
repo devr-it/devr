@@ -74,7 +74,10 @@ describe('describeCloneError', () => {
   });
 
   it('passes anything else through with its message', () => {
-    expect(describeCloneError('boom')).toEqual({ kind: 'other', message: 'Failed to clone the repository: boom' });
+    expect(describeCloneError(new Error('boom'))).toEqual({
+      kind: 'other',
+      message: 'Failed to clone the repository: boom',
+    });
   });
 });
 

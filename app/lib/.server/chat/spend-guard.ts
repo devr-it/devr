@@ -29,6 +29,14 @@ export function budgetReachedError(block: BudgetBlock): ApiError {
   return paymentRequired(block.message, 'budget_reached');
 }
 
+/** A request to build in a project the person may only view (see isViewOnly). */
+export const viewOnlyError = () =>
+  new ApiError('You can view this project but not change it. Ask the owner for edit access.', {
+    status: 403,
+    code: 'view_only',
+    isRetryable: false,
+  });
+
 /**
  * The limit this request runs into, if any. Calls billed to the person's own
  * keys do not count against the team's daily and monthly caps.

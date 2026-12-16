@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { atom } from 'nanostores';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryItem as RealRow } from './HistoryItem';
 import { Menu } from './Menu.client';
 
@@ -36,7 +36,7 @@ vi.mock('./HistoryItem', () => ({
   HistoryItem: (props: ComponentProps<typeof RealRow>) => (
     <div data-testid="row">
       <span>{props.item.description}</span>
-      {props.selectionMode ? (
+      {props.selectionMode && props.onToggleSelection ? (
         <input
           type="checkbox"
           aria-label={`select ${props.item.description}`}
@@ -44,7 +44,9 @@ vi.mock('./HistoryItem', () => ({
           onChange={() => props.onToggleSelection?.(props.item.id)}
         />
       ) : null}
-      <button onClick={(event) => props.onDelete?.(event)}>delete {props.item.description}</button>
+      {props.onDelete ? (
+        <button onClick={(event) => props.onDelete?.(event)}>delete {props.item.description}</button>
+      ) : null}
       <button onClick={() => props.onDuplicate?.(props.item.id)}>duplicate {props.item.description}</button>
     </div>
   ),
@@ -182,5 +184,54 @@ describe('Menu', () => {
 
     fireEvent.click(within(panel as HTMLElement).getByRole('button', { name: 'Hide projects' }));
     expect(panel).toHaveAttribute('data-state', 'hidden');
+  });
+
+  describe('in a team', () => {
+    beforeEach(() => {
+      mocks.records = [
+        { id: '1', description: 'Mine', ownerId: 'me', access: 'owner', timestamp: today, messages: [message] },
+        { id: '2', description: 'Theirs', ownerId: 'else', access: 'edit', timestamp: today, messages: [message] },
+        { id: '3', description: 'Nobody’s', access: 'owner', timestamp: today, messages: [message] },
+      ];
+    });
+
+    afterEach(() => {
+      delete mocks.db.user;
+      mocks.db.kind = 'indexeddb';
+    });
+
+    const signIn = (role: string) => {
+      mocks.db.kind = 'team-server';
+      mocks.db.user = { id: 'me', role, name: 'Ada', email: 'ada@example.com' };
+    };
+
+    it('lets a member delete only their own projects, alone or together', async () => {
+      signIn('member');
+      await openPanel();
+
+      expect(screen.getAllByText(/^delete /).map((button) => button.textContent)).toEqual(['delete Mine']);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select projects' }));
+      expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete selected' })));
+
+      expect(mocks.deleteById.mock.calls.map(([, id]) => id)).toEqual(['1']);
+    });
+
+    it('has no selecting when there is nothing the member may delete', async () => {
+      signIn('member');
+      mocks.records = mocks.records.slice(1);
+      await openPanel();
+
+      expect(screen.queryByRole('button', { name: 'Select projects' })).toBeNull();
+    });
+
+    it('lets an admin delete any', async () => {
+      signIn('admin');
+      await openPanel();
+
+      expect(screen.getAllByText(/^delete /)).toHaveLength(3);
+    });
   });
 });

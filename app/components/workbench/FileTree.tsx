@@ -26,6 +26,7 @@ import {
   type TreeRow,
 } from './file-tree-model';
 import { confirmAction } from '~/components/ui/ConfirmHost';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import type { FileMap as ProjectFiles } from '~/lib/stores/files';
 import { workbenchStore as bench } from '~/lib/stores/workbench';
 import type { FileHistory as ChangeTrail } from '~/types/actions';
@@ -236,6 +237,7 @@ type RowMenuProps = PropsWithChildren<{ row: TreeRow; rootFolder: string | undef
 function RowMenu({ row, rootFolder, locked, children }: RowMenuProps) {
   const [draft, setDraft] = useState<Draft>(null);
   const [dropping, setDropping] = useState(false);
+  const canEdit = useCanEdit();
   const isFolder = row.kind === 'folder';
   const noun = isFolder ? 'Folder' : 'File';
   const destination = targetFolderFor(row);
@@ -297,6 +299,10 @@ function RowMenu({ row, rootFolder, locked, children }: RowMenuProps) {
   const onDrop = async (event: DragEvent) => {
     hover(false)(event);
 
+    if (!canEdit) {
+      return;
+    }
+
     const dropped = Array.from(event.dataTransfer.items)
       .filter((item) => item.kind === 'file')
       .map((item) => item.getAsFile())
@@ -321,6 +327,7 @@ function RowMenu({ row, rootFolder, locked, children }: RowMenuProps) {
             className={cx(
               'relative',
               dropping &&
+                canEdit &&
                 'bg-devr-elements-background-depth-2 border border-dashed border-devr-elements-item-contentAccent rounded-md',
             )}
             onDragOver={hover(true)}
@@ -335,15 +342,17 @@ function RowMenu({ row, rootFolder, locked, children }: RowMenuProps) {
             style={MENU_LAYER}
             className="w-56 border border-devr-elements-borderColor rounded-md z-context-menu bg-devr-elements-background-depth-1 dark:bg-devr-elements-background-depth-2 data-[state=open]:animate-in animate-duration-100 data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98"
           >
-            <MenuGroup>
-              <MenuItem icon="i-ph:file-plus" onSelect={() => setDraft('file')}>
-                New File
-              </MenuItem>
-              <MenuItem icon="i-ph:folder-plus" onSelect={() => setDraft('folder')}>
-                New Folder
-              </MenuItem>
-            </MenuGroup>
-            <MenuGroup divided>
+            {canEdit ? (
+              <MenuGroup>
+                <MenuItem icon="i-ph:file-plus" onSelect={() => setDraft('file')}>
+                  New File
+                </MenuItem>
+                <MenuItem icon="i-ph:folder-plus" onSelect={() => setDraft('folder')}>
+                  New Folder
+                </MenuItem>
+              </MenuGroup>
+            ) : null}
+            <MenuGroup divided={canEdit}>
               <MenuItem icon="i-ph:copy" onSelect={() => copyText(row.fullPath)}>
                 Copy path
               </MenuItem>
@@ -351,22 +360,26 @@ function RowMenu({ row, rootFolder, locked, children }: RowMenuProps) {
                 Copy relative path
               </MenuItem>
             </MenuGroup>
-            <MenuGroup divided>
-              {locked ? (
-                <MenuItem icon="i-ph:lock-key-open" onSelect={() => setLock(false)}>
-                  Unlock {noun}
-                </MenuItem>
-              ) : (
-                <MenuItem icon="i-ph:lock-simple" onSelect={() => setLock(true)}>
-                  Lock {noun}
-                </MenuItem>
-              )}
-            </MenuGroup>
-            <MenuGroup divided>
-              <MenuItem icon="i-ph:trash" tone="danger" onSelect={() => void remove()}>
-                Delete {noun}
-              </MenuItem>
-            </MenuGroup>
+            {canEdit ? (
+              <>
+                <MenuGroup divided>
+                  {locked ? (
+                    <MenuItem icon="i-ph:lock-key-open" onSelect={() => setLock(false)}>
+                      Unlock {noun}
+                    </MenuItem>
+                  ) : (
+                    <MenuItem icon="i-ph:lock-simple" onSelect={() => setLock(true)}>
+                      Lock {noun}
+                    </MenuItem>
+                  )}
+                </MenuGroup>
+                <MenuGroup divided>
+                  <MenuItem icon="i-ph:trash" tone="danger" onSelect={() => void remove()}>
+                    Delete {noun}
+                  </MenuItem>
+                </MenuGroup>
+              </>
+            ) : null}
           </Ctx.Content>
         </Ctx.Portal>
       </Ctx.Root>

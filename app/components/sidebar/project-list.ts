@@ -16,7 +16,10 @@ export interface ProjectGroup {
   items: ChatHistoryEntry[];
 }
 
-type StoredRecord = Pick<ChatHistoryItem, 'id' | 'urlId' | 'timestamp' | 'description' | 'messages' | 'ownerName'>;
+type StoredRecord = Pick<
+  ChatHistoryItem,
+  'id' | 'urlId' | 'timestamp' | 'description' | 'messages' | 'ownerName' | 'ownerId' | 'access'
+>;
 
 /**
  * Rows for the stored records that have messages. A record without a urlId is
@@ -35,6 +38,8 @@ export function toProjectEntries<T extends StoredRecord>(records: T[], titleOf: 
       timestamp: record.timestamp,
       description: record.description?.trim() ? record.description : titleOf(record),
       ownerName: record.ownerName,
+      ownerId: record.ownerId,
+      access: record.access,
     }));
 }
 

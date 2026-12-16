@@ -127,7 +127,7 @@ function useFlash(ms = 1500): [boolean, () => void] {
   return [on, flash];
 }
 
-type UrlRowProps = { label: string; url: string | null; hint?: string; tone: 'live' | 'test' };
+type UrlRowProps = { label: string; url: string | null; hint?: ReactNode; tone: 'live' | 'test' };
 
 export function UrlRow({ label, url, hint, tone }: UrlRowProps) {
   const [justCopied, flash] = useFlash();
@@ -168,24 +168,4 @@ export function UrlRow({ label, url, hint, tone }: UrlRowProps) {
       )}
     </div>
   );
-}
-
-/** "just now", "12 min ago", "3 h ago", then a plain date after a day. */
-export function ago(value: string | null) {
-  if (!value) {
-    return '';
-  }
-
-  const minutes = Math.round((Date.now() - Date.parse(value)) / 60_000);
-  const hours = Math.round(minutes / 60);
-
-  if (minutes < 1) {
-    return 'just now';
-  }
-
-  if (minutes < 60) {
-    return `${minutes} min ago`;
-  }
-
-  return hours < 24 ? `${hours} h ago` : new Date(value).toLocaleDateString();
 }

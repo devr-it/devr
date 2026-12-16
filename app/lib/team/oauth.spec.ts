@@ -76,6 +76,20 @@ describe('decideSignIn', () => {
     expect(decideSignIn(facts({ byEmail: ada }))).toEqual({ kind: 'signin', userId: 'u-ada', link: true });
   });
 
+  it('never simply links an account whose email was not confirmed', () => {
+    const unconfirmed = { ...ada, emailUnverified: true };
+    expect(decideSignIn(facts({ byEmail: { ...unconfirmed, soleOwner: true } }))).toEqual({
+      kind: 'signin',
+      userId: 'u-ada',
+      link: true,
+      takeover: true,
+    });
+    expect(decideSignIn(facts({ byEmail: { ...unconfirmed, soleOwner: false } }))).toMatchObject({
+      kind: 'refuse',
+      reason: 'unverified-account',
+    });
+  });
+
   it('refuses disabled people, linked or matched by email', () => {
     const off = { ...ada, disabled: true };
     expect(decideSignIn(facts({ linked: off }))).toMatchObject({ kind: 'refuse', reason: 'disabled' });

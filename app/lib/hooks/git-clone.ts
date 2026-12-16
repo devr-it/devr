@@ -1,3 +1,5 @@
+import { userMessage } from '~/utils/userMessage';
+
 /*
  * Pure pieces of cloning a repository into the project: reading the URL the
  * user typed, building the auth header, retrying flaky connections and turning
@@ -102,7 +104,7 @@ export function describeCloneError(error: unknown): CloneFailure {
     return { kind: 'network', message: CLONE_MESSAGES.network };
   }
 
-  return { kind: 'other', message: `Failed to clone the repository: ${text}` };
+  return { kind: 'other', message: `Failed to clone the repository: ${userMessage(error, 'Try again.')}` };
 }
 
 export interface RetryOptions {

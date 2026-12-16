@@ -7,6 +7,8 @@
  * a space separates keys pressed one after the other ("g p").
  */
 
+import { isAdminRole } from './roles';
+
 export type ShortcutId =
   | 'palette'
   | 'shortcuts'
@@ -60,6 +62,18 @@ export const GO_TO: Record<string, string> = {
   t: '/team',
   s: '/settings',
 };
+
+/** Team is for the owner and admins; members are neither shown its keys nor sent there. */
+export function shortcutsFor(role: string | null | undefined): ShortcutDef[] {
+  return isAdminRole(role) ? SHORTCUTS : SHORTCUTS.filter((item) => item.id !== 'go-team');
+}
+
+/** Where each "g …" sequence goes for someone with this role. */
+export function goTargets(role: string | null | undefined): Record<string, string> {
+  const { t: team, ...rest } = GO_TO;
+
+  return isAdminRole(role) ? { ...rest, t: team } : rest;
+}
 
 /*
  * The server cannot know the visitor's keyboard, so server HTML (and the

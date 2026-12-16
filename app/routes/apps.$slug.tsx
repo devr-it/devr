@@ -62,6 +62,11 @@ export async function loader({ request, params, context }: LoaderFunctionArgs) {
       throw data('App not found', { status: 404 });
     }
 
+    // Prod's users and data are for those who may manage Prod.
+    if (error instanceof AppError && error.status === 403) {
+      throw data(error.message, { status: 403 });
+    }
+
     throw error;
   }
 }
@@ -278,18 +283,20 @@ export default function AppAdminPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-[10px] bg-devr-elements-background-depth-3 p-0.5">
-              {(['dev', 'prod'] as const).map((env) => (
-                <button
-                  key={env}
-                  type="button"
-                  onClick={() => setParam('env', env)}
-                  className={envSwitch(state.env === env)}
-                >
-                  {env === 'dev' ? 'Dev' : 'Prod'}
-                </button>
-              ))}
-            </div>
+            {state.canManageProd ? (
+              <div className="inline-flex rounded-[10px] bg-devr-elements-background-depth-3 p-0.5">
+                {(['dev', 'prod'] as const).map((env) => (
+                  <button
+                    key={env}
+                    type="button"
+                    onClick={() => setParam('env', env)}
+                    className={envSwitch(state.env === env)}
+                  >
+                    {env === 'dev' ? 'Dev' : 'Prod'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {liveUrl ? (
               <a
                 href={liveUrl}
@@ -329,7 +336,9 @@ export default function AppAdminPage() {
           <>
             {!state.canManage ? (
               <p className="mt-5 rounded-[12px] bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-300">
-                You can view Prod. Only the project owner or an admin can change it.
+                {state.env === 'prod'
+                  ? 'You can view Prod. Only the project owner or an admin can change it.'
+                  : 'You can view Dev. Only people who can edit the project can change it.'}
               </p>
             ) : null}
 

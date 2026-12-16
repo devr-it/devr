@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { classNames } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /* A project's history: who created, saved, shared, published and promoted it. */
 
@@ -42,15 +43,17 @@ export function ActivityPanel({ project, onClose }: { project: string; onClose: 
   useEffect(() => {
     fetch(`/api/activity?project=${encodeURIComponent(project)}`, { credentials: 'same-origin' })
       .then(async (response) => {
-        const body = (await response.json()) as { events?: ActivityEvent[]; error?: string };
+        // A proxy or a restarting server can answer with a page instead of data.
+        const isJson = (response.headers.get('content-type') ?? '').includes('json');
+        const body = isJson ? ((await response.json()) as { events?: ActivityEvent[]; error?: string }) : null;
 
-        if (!response.ok) {
-          throw new Error(body.error ?? 'Could not load activity');
+        if (!response.ok || !body) {
+          throw new Error(body?.error ?? 'Could not load activity. Try again.');
         }
 
         setEvents(body.events ?? []);
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not load activity'));
+      .catch((reason) => setError(userMessage(reason, 'Could not load activity')));
   }, [project]);
 
   useEffect(() => {

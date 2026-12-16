@@ -7,6 +7,7 @@ import { dataCheckpointsFrom } from './transcript-model';
 import { chatId, db, forkChat } from '~/lib/persistence';
 import { getMessageText } from '~/lib/persistence/messageMigration';
 import { EnhancedStreamingMessageParser } from '~/lib/runtime/enhanced-message-parser';
+import { userMessage } from '~/utils/userMessage';
 
 /* State the transcript derives from outside the message list: archive display text, data checkpoints, forking. */
 
@@ -87,8 +88,8 @@ export function useForkChat() {
         const copyId = await forkChat(db, original, upTo);
         open(`/chat/${copyId}`);
       } catch (failure) {
-        const why = failure instanceof Error ? failure.message : String(failure);
-        toast.error(`Failed to fork chat: ${why}`);
+        console.error('Fork failed', failure);
+        toast.error(userMessage(failure, 'This chat could not be copied. Try again.'));
       }
     },
     [open],

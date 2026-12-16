@@ -100,6 +100,37 @@ describe('studio.backend.json', () => {
     expect(() => new Function(source.replace(/^export /gm, ''))).not.toThrow();
   });
 
+  it('opens the sign-in page directly where the in-browser preview gives no pop-up handle', async () => {
+    const opened: string[] = [];
+    const source = sdkSource('https://apps.example/_dev/orders/_api/', 'https://studio.example');
+
+    const sdk = (hostname: string) =>
+      new Function(
+        'window',
+        'location',
+        'sessionStorage',
+        'localStorage',
+        'fetch',
+        `${source.replace(/^export /gm, '')}; return auth;`,
+      )(
+        { top: {}, open: (url: string) => void opened.push(url), addEventListener: () => undefined },
+        { hostname, href: `https://${hostname}/` },
+        { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+        { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+        async () => Response.json({ user: { id: 'u1' }, token: 't' }),
+      ) as { signInWithDevr(): Promise<{ id: string }> };
+
+    await expect(sdk('app--5173.local-credentialless.webcontainer-api.io').signInWithDevr()).resolves.toMatchObject({
+      id: 'u1',
+    });
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatch(/^https:\/\/studio\.example\/app-signin\?.*challenge=[0-9a-f]{64}/);
+
+    // Anywhere else no handle means a blocked pop-up.
+    await expect(sdk('preview.example.com').signInWithDevr()).rejects.toThrow(/Allow pop-ups/);
+    expect(opened[1]).toBe('');
+  });
+
   it('knows which app it is from the Dev API address, in both address modes', () => {
     const target = (api: string) =>
       new Function(`${sdkSource(api, 'https://studio.example').replace(/^export /gm, '')}; return appTarget();`)();

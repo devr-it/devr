@@ -165,6 +165,9 @@ function OnceOpened({ opened, children }: { opened: boolean | undefined; childre
  */
 export function ChatBox(props: ChatBoxProps) {
   const team = useTeamDefaults();
+
+  // Where the platform runs AI (Devr Cloud), Devr picks the model: no model or service choices at all.
+  const platformPicksModel = team?.platformKeysOnly === true;
   const inTeam = Boolean(team);
   const soloHub = useStore(librarySolo);
 
@@ -273,14 +276,16 @@ export function ChatBox(props: ChatBoxProps) {
     <div className={classNames(shellLook, props.chatStarted ? 'max-w-chat' : 'max-w-[42rem]')}>
       <div>
         <ClientOnly>
-          {() => (
-            <ModelSettingsPanel
-              {...panelFrom(props)}
-              providerList={services}
-              teamProviders={team?.providers}
-              personalKeys={!team?.platformKeysOnly}
-            />
-          )}
+          {() =>
+            platformPicksModel ? null : (
+              <ModelSettingsPanel
+                {...panelFrom(props)}
+                providerList={services}
+                teamProviders={team?.providers}
+                personalKeys={!team?.platformKeysOnly}
+              />
+            )
+          }
         </ClientOnly>
       </div>
       <ComposerAttachments box={props} pictures={pictures} hubOn={hubOn} />
@@ -331,11 +336,13 @@ export function ChatBox(props: ChatBoxProps) {
               <McpTools open={Boolean(toolsOpen)} onOpenChange={setToolsOpen} />
             </OnceOpened>
             <ChatModeSwitch chatMode={props.chatMode} compact={props.chatStarted} onChange={changeMode} />
-            <ModelMenu
-              {...{ model, provider, modelList }}
-              onPick={pickModel}
-              onMoreSettings={team ? undefined : () => props.setIsModelSettingsCollapsed(false)}
-            />
+            {platformPicksModel ? null : (
+              <ModelMenu
+                {...{ model, provider, modelList }}
+                onPick={pickModel}
+                onMoreSettings={team ? undefined : () => props.setIsModelSettingsCollapsed(false)}
+              />
+            )}
           </div>
           <OnceOpened opened={props.qrModalOpen || undefined}>
             <ExpoQrModal open onClose={() => props.setQrModalOpen(false)} />

@@ -1,10 +1,12 @@
 import { useStore } from '@nanostores/react';
 import { useEffect, useRef, useState } from 'react';
 import { runtimeUnavailable } from '~/lib/project-runtime';
+import { RUNTIME_PROBLEM_TEXT } from '~/lib/project-runtime/availability';
 import { currentBuildTask, devProcesses } from '~/lib/stores/dev-server';
 import { qaDataBusy } from '~/lib/stores/qa';
+import { sandboxControls, sandboxState } from '~/lib/stores/sandbox';
 import { workbenchStore } from '~/lib/stores/workbench';
-import { bootStatus, describeBoot, shouldRetryBoot } from '~/lib/team/preview-boot';
+import { bootStatus, describeBoot, describeSandbox, shouldRetryBoot } from '~/lib/team/preview-boot';
 
 /** The current time, refreshed every few seconds while `ticking`, so slow starts are noticed. */
 function useClock(ticking: boolean, intervalMs = 3000) {
@@ -25,37 +27,52 @@ function useClock(ticking: boolean, intervalMs = 3000) {
   return now;
 }
 
+/** Tries so far. Kept outside the component, which goes away each time the app shows for a moment. */
+const attempts = { command: '', count: 0, at: 0 };
+
+/** This long after the last try, a crash is a new story. */
+const FORGET_ATTEMPTS_MS = 10 * 60_000;
+
 /*
- * Restarts a dev server once when it has had 45 seconds without serving, or
- * crashed. A process is retried at most once, and the retry never gets a retry
- * of its own. While the app check has stopped the server on purpose, nothing
- * is restarted.
+ * Starts a dev server again when it has had 45 seconds without serving, or
+ * crashed, and keeps trying (ever more seldom) while the tab is visible. Not
+ * while the app check has stopped the server on purpose, nor while the sandbox
+ * is paused or waiting for a slot: there the server is not the problem.
  */
 function useStartupRetry(previewReady: boolean, now: number) {
   const { run, install } = useStore(devProcesses);
   const checkHoldsServer = useStore(qaDataBusy);
-  const alreadyRetried = useRef(new Set<string>());
+  const sandbox = useStore(sandboxState);
+  const heldBack = useRef<string>(undefined);
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (checkHoldsServer) {
       if (run && run.exitCode !== undefined) {
-        alreadyRetried.current.add(run.processId);
+        heldBack.current = run.processId;
       }
 
       return;
     }
 
-    if (retrying || !run) {
+    if (run && (run.command !== attempts.command || Date.now() - attempts.at > FORGET_ATTEMPTS_MS)) {
+      Object.assign(attempts, { command: run.command, count: 0 });
+    }
+
+    if (retrying || !run || run.processId === heldBack.current) {
       return;
     }
 
-    if (!shouldRetryBoot({ previewReady, run, install, retried: alreadyRetried.current, now })) {
+    if (document.visibilityState === 'hidden' || (sandbox && sandbox.kind !== 'running')) {
+      return;
+    }
+
+    if (!shouldRetryBoot({ previewReady, run, install, attempts: attempts.count, now })) {
       return;
     }
 
     const stuck = run;
-    alreadyRetried.current.add(stuck.processId);
+    Object.assign(attempts, { count: attempts.count + 1, at: Date.now() });
     setRetrying(true);
 
     void (async () => {
@@ -66,21 +83,53 @@ function useStartupRetry(previewReady: boolean, now: number) {
           await callProjectMcpTool('project_stop_process', { processId: stuck.processId });
         }
 
-        const started = await callProjectMcpTool('project_run_command', { command: stuck.command, purpose: 'run' });
-        const processId = (started.structuredContent as { processId?: unknown } | undefined)?.processId;
-
-        if (typeof processId === 'string') {
-          alreadyRetried.current.add(processId);
-        }
+        await callProjectMcpTool('project_run_command', { command: stuck.command, purpose: 'run' });
       } catch {
         // The status line keeps showing the server's own output, which says why.
       } finally {
+        const { run: current } = devProcesses.get();
+
+        // Stopped for a start that did not work: that was not someone's wish, so try again later.
+        if (current?.processId === stuck.processId && current.stopped) {
+          devProcesses.setKey('run', { ...current, stopped: false });
+        }
+
         setRetrying(false);
       }
     })();
-  }, [previewReady, run, install, now, retrying, checkHoldsServer]);
+  }, [previewReady, run, install, now, retrying, checkHoldsServer, sandbox]);
 
   return { run, install, retrying };
+}
+
+/** A sandbox that could not be started is tried again by itself: after 5 seconds, then up to a minute apart. */
+const SANDBOX_RETRY_MS = { first: 5_000, most: 60_000 };
+
+function useSandboxRetry(failed: boolean, running: boolean) {
+  const controls = useStore(sandboxControls);
+  const delay = useRef(SANDBOX_RETRY_MS.first);
+
+  useEffect(() => {
+    if (running) {
+      delay.current = SANDBOX_RETRY_MS.first;
+    }
+  }, [running]);
+
+  useEffect(() => {
+    if (!failed || !controls) {
+      return undefined;
+    }
+
+    // Coming back to the tab tries again at once (devr-runtime/boot.ts); hidden, there is no hurry.
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        delay.current = Math.min(delay.current * 2, SANDBOX_RETRY_MS.most);
+        void controls.resume().catch(() => undefined);
+      }
+    }, delay.current);
+
+    return () => clearInterval(timer);
+  }, [failed, controls]);
 }
 
 /** What the preview area says before the app is serving: building, installing, starting, failed, or empty. */
@@ -91,31 +140,47 @@ export function PreviewWaiting({ building, hasFiles }: { building: boolean; hasF
   const now = useClock(!previewReady);
   const { run, install, retrying } = useStartupRetry(previewReady, now);
 
-  const noRuntime = useStore(runtimeUnavailable);
+  const sandbox = useStore(sandboxState);
+  useSandboxRetry(sandbox?.kind === 'failed' && !sandbox.refused, sandbox?.kind === 'running');
+
+  const runtimeProblem = useStore(runtimeUnavailable);
   const status = bootStatus({ previewReady, building, hasFiles, run, install, currentTask, now });
 
-  if (noRuntime) {
+  if (runtimeProblem) {
+    const problem = RUNTIME_PROBLEM_TEXT[runtimeProblem];
+
     return (
       <div
         role="status"
         className="flex h-full w-full flex-col items-center justify-center gap-3 bg-devr-elements-background-depth-1 px-6 text-center"
       >
         <span className="i-ph:plugs text-3xl text-devr-elements-textTertiary" aria-hidden="true" />
-        <div className="text-sm font-medium text-devr-elements-textPrimary">Previews aren’t set up here</div>
-        <div className="max-w-xs text-xs text-devr-elements-textSecondary">
-          Projects run in Devr Sandboxes. Sign in to open this project’s preview.
-        </div>
+        <div className="text-sm font-medium text-devr-elements-textPrimary">{problem.title}</div>
+        <div className="max-w-xs text-xs text-devr-elements-textSecondary">{problem.detail}</div>
+        {problem.link ? (
+          <a
+            href={problem.link.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs text-accent-500 hover:underline"
+          >
+            {problem.link.label}
+          </a>
+        ) : null}
       </div>
     );
   }
 
-  const { title, detail, spinner } = describeBoot(status, retrying);
+  const held = hasFiles || building || run || install ? describeSandbox(sandbox) : null;
+  const { title, detail, spinner } = held ?? describeBoot(status, retrying);
 
   const icon = spinner
     ? 'i-svg-spinners:90-ring-with-bg text-2xl text-devr-elements-textSecondary'
-    : status.kind === 'failed'
-      ? 'i-ph:warning-circle text-3xl text-devr-elements-textTertiary'
-      : 'i-ph:app-window text-3xl text-devr-elements-textTertiary';
+    : sandbox?.kind === 'paused'
+      ? 'i-ph:pause-circle text-3xl text-devr-elements-textTertiary'
+      : sandbox?.kind === 'failed' || status.kind === 'failed'
+        ? 'i-ph:warning-circle text-3xl text-devr-elements-textTertiary'
+        : 'i-ph:app-window text-3xl text-devr-elements-textTertiary';
 
   return (
     <div
@@ -126,6 +191,20 @@ export function PreviewWaiting({ building, hasFiles }: { building: boolean; hasF
       <span className={icon} aria-hidden="true" />
       <div className="text-sm font-medium text-devr-elements-textPrimary">{title}</div>
       <div className="max-w-xs text-xs text-devr-elements-textSecondary">{detail}</div>
+      {held?.action ? (
+        <button
+          type="button"
+          onClick={() =>
+            void sandboxControls
+              .get()
+              ?.resume()
+              .catch(() => undefined)
+          }
+          className="mt-1 h-8 rounded-md bg-accent-500 px-3 text-xs font-medium text-onaccent"
+        >
+          {held.action}
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -113,7 +113,8 @@ const openRouter = service(
     keys: { url: 'https://openrouter.ai/settings/keys' },
     list: [
       ['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', 1_310_720, 16_384],
-      ['anthropic/claude-3.5-sonnet', 'Claude 3.5 Sonnet', 200 * K],
+      ['anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6', 200 * K],
+      ['anthropic/claude-haiku-4.5', 'Claude Haiku 4.5', 200 * K],
       ['openai/gpt-4o', 'GPT-4o', 128 * K],
     ],
   },

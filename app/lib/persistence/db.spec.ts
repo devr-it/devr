@@ -443,6 +443,7 @@ describe('team backend', () => {
 
     expect(loaded.id).toBe('team-z3');
     expect(collab.baseRevision('team-z3')).toBe(11);
+    collab.showAccessFor('team-z3');
     expect(collab.projectAccess.get()).toEqual({ chatId: 'team-z3', access: 'edit' });
     expect(received[0]).toEqual({ op: 'getChat', args: { by: 'id', key: 'z3' } });
   });
@@ -458,6 +459,7 @@ describe('team backend', () => {
     route(() => ok({ id: 'fresh-3', urlId: 'bakery' }));
 
     expect(await store.createChatWithNextId(teamHandle, [], 'bakery')).toEqual({ id: 'fresh-3', urlId: 'bakery' });
+    collab.showAccessFor('fresh-3');
     expect(collab.projectAccess.get()).toEqual({ chatId: 'fresh-3', access: 'owner' });
     expect(collab.baseRevision('fresh-3')).toBe(0);
   });

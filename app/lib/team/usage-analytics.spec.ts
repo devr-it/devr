@@ -5,7 +5,9 @@ import {
   percentChange,
   previousRange,
   rangeDays,
+  rowsWithoutModels,
   summarizeAnalytics,
+  withoutModels,
   type AnalyticsRow,
 } from './usage-analytics';
 
@@ -124,5 +126,28 @@ describe('percentChange and CSV', () => {
     expect(line).toContain('"Mona, Jr."');
     expect(line).toContain(`"'=HYPERLINK(""x"")"`);
     expect(line).toContain('organization');
+  });
+});
+
+describe('usage as a Devr Cloud customer sees it', () => {
+  const range = { from: '2026-12-13', to: '2026-12-15' };
+
+  it('has no service or model, but keeps people, projects and kinds of work', () => {
+    const summary = summarizeAnalytics([row({})], range);
+    const view = withoutModels({ summary, options: { people: [], providers: ['Anthropic'], models: ['claude-x'] } });
+
+    expect(view.summary.byProvider).toEqual([]);
+    expect(view.summary.byModel).toEqual([]);
+    expect(view.options).toMatchObject({ providers: [], models: [] });
+    expect(view.summary.byPerson).toEqual(summary.byPerson);
+    expect(view.summary.byProject).toEqual(summary.byProject);
+    expect(view.summary.byTask).toEqual(summary.byTask);
+    expect(summary.byModel.length).toBeGreaterThan(0);
+  });
+
+  it('leaves the service and model out of the CSV too', () => {
+    const csv = analyticsCsv(rowsWithoutModels([row({ provider: 'Anthropic', model: 'claude-x' })]));
+
+    expect(csv).not.toMatch(/Anthropic|claude-x/);
   });
 });

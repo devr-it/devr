@@ -337,7 +337,7 @@ describe('POST /api/enhancer, team mode', () => {
     { projectId: undefined, label: null },
   ])('records usage for the member with project $label when asked for $projectId', async ({ projectId, label }) => {
     fake.access.mockImplementation(async (_sql: unknown, _who: unknown, id: string) =>
-      id === 'p-mine' ? 'view' : 'none',
+      id === 'p-mine' ? 'edit' : 'none',
     );
 
     const response = await send({ body: { ...GOOD, projectId }, context: TEAM });

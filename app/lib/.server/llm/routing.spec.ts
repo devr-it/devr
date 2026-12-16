@@ -107,8 +107,8 @@ describe('chooseModel: whatever keys the workspace has', () => {
     const strong = chooseModel('build', only('OpenRouter'));
     const fast = chooseModel('title', only('OpenRouter'));
 
-    expect(strong).toMatchObject({ provider: 'OpenRouter', model: 'anthropic/claude-3.5-sonnet' });
-    expect(fast).toMatchObject({ provider: 'OpenRouter', model: 'z-ai/glm-5.3-flash' });
+    expect(strong).toMatchObject({ provider: 'OpenRouter', model: 'anthropic/claude-sonnet-4.6' });
+    expect(fast).toMatchObject({ provider: 'OpenRouter', model: 'anthropic/claude-haiku-4.5' });
   });
 
   it('skips models the Anthropic key cannot call', () => {

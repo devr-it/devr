@@ -5,6 +5,7 @@ import { callStore, StoreRequestError } from '~/lib/persistence/db';
 import { chatId as openChatId } from '~/lib/persistence/useChatHistory';
 import { baseRevision, presentUsers, projectAccess, saveConflict } from '~/lib/stores/collab';
 import { streamingState as generationRunning } from '~/lib/stores/streaming';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Collaboration UI in the project header: who else is here (and generating),
@@ -238,9 +239,12 @@ export function CollabBar() {
 
 interface Sharing {
   canManage: boolean;
+  canInviteToTeam: boolean;
   teamAccess: 'edit' | 'view' | 'none';
   owner: { id: string; name: string } | null;
-  members: { userId: string; name: string; email: string; role: 'editor' | 'viewer' }[];
+
+  /** Emails come only for those who can change sharing. */
+  members: { userId: string; name: string; email?: string; role: 'editor' | 'viewer' }[];
   teammates: { id: string; name: string; email: string }[];
 }
 
@@ -249,6 +253,40 @@ const TEAM_ACCESS_LABEL = {
   view: 'Everyone in the team can view',
   none: 'Only people added below',
 };
+
+const ROLE_LABEL = { editor: 'Can edit', viewer: 'Can view' } as const;
+
+/* What someone who cannot change sharing sees: who has access, read-only. */
+function WhoHasAccess({ state }: { state: Sharing }) {
+  return (
+    <div className="mt-5 space-y-5">
+      <div>
+        <span className="mb-1.5 block text-[12px] font-medium text-devr-elements-textSecondary">General access</span>
+        <p className="text-[13.5px] text-devr-elements-textPrimary">{TEAM_ACCESS_LABEL[state.teamAccess]}</p>
+      </div>
+      <div>
+        <span className="mb-1.5 block text-[12px] font-medium text-devr-elements-textSecondary">Who has access</span>
+        <ul className="divide-y divide-devr-elements-borderColor rounded-[12px] border border-devr-elements-borderColor">
+          {state.owner ? (
+            <li className="flex items-center justify-between px-3 py-2 text-[13px]">
+              <span className="truncate text-devr-elements-textPrimary">{state.owner.name}</span>
+              <span className="text-[12px] text-devr-elements-textTertiary">Owner</span>
+            </li>
+          ) : null}
+          {state.members.map((member) => (
+            <li key={member.userId} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
+              <span className="truncate text-devr-elements-textPrimary">{member.name}</span>
+              <span className="shrink-0 text-[12px] text-devr-elements-textTertiary">{ROLE_LABEL[member.role]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="text-right text-[12.5px] text-devr-elements-textTertiary">
+        Only the owner or an admin can change sharing.
+      </p>
+    </div>
+  );
+}
 
 function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [state, setState] = useState<Sharing | null>(null);
@@ -260,7 +298,7 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
   useEffect(() => {
     callStore<Sharing>('getSharing', { id: projectId })
       .then(setState)
-      .catch((reason: unknown) => setProblem(reason instanceof Error ? reason.message : 'Could not load sharing.'));
+      .catch((reason: unknown) => setProblem(userMessage(reason, 'Could not load sharing.')));
   }, [projectId]);
 
   const update = (patch: Partial<Sharing>) => {
@@ -310,6 +348,8 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
 
         {!state ? (
           !problem && <p className="mt-6 text-[13px] text-devr-elements-textTertiary">Loading…</p>
+        ) : !state.canManage ? (
+          <WhoHasAccess state={state} />
         ) : (
           <div className="mt-5 space-y-5">
             <label className="block">
@@ -318,7 +358,6 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
               </span>
               <select
                 value={state.teamAccess}
-                disabled={!state.canManage}
                 onChange={(event) => update({ teamAccess: event.target.value as Sharing['teamAccess'] })}
                 className="h-9 w-full rounded-[10px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 px-2.5 text-[13.5px] text-devr-elements-textPrimary"
               >
@@ -350,7 +389,6 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
                     <span className="flex shrink-0 items-center gap-1.5">
                       <select
                         value={member.role}
-                        disabled={!state.canManage}
                         onChange={({ target }) => {
                           const role = target.value as 'editor' | 'viewer';
 
@@ -364,23 +402,21 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
                         <option value="editor">Can edit</option>
                         <option value="viewer">Can view</option>
                       </select>
-                      {state.canManage ? (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${member.name}`}
-                          onClick={() =>
-                            update({ members: state.members.filter((item) => item.userId !== member.userId) })
-                          }
-                          className="bg-transparent p-1 text-devr-elements-textTertiary hover:text-red-600"
-                        >
-                          <span aria-hidden="true" className="i-ph:x" />
-                        </button>
-                      ) : null}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${member.name}`}
+                        onClick={() =>
+                          update({ members: state.members.filter((item) => item.userId !== member.userId) })
+                        }
+                        className="bg-transparent p-1 text-devr-elements-textTertiary hover:text-red-600"
+                      >
+                        <span aria-hidden="true" className="i-ph:x" />
+                      </button>
                     </span>
                   </li>
                 ))}
               </ul>
-              {state.canManage && candidates.length > 0 ? (
+              {candidates.length > 0 ? (
                 <div className="mt-2 flex gap-2">
                   <select
                     value={adding}
@@ -416,31 +452,27 @@ function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () =>
                   </button>
                 </div>
               ) : null}
-              <p className="mt-2 text-[12px] text-devr-elements-textTertiary">
-                Someone new? Invite them to the team first from{' '}
-                <a href="/team" className="text-accent-600 underline">
-                  Team
-                </a>
-                .
-              </p>
+              {state.canInviteToTeam ? (
+                <p className="mt-2 text-[12px] text-devr-elements-textTertiary">
+                  Someone new? Invite them to the team first from{' '}
+                  <a href="/team" className="text-accent-600 underline">
+                    Team
+                  </a>
+                  .
+                </p>
+              ) : null}
             </div>
 
             <div className="flex items-center justify-end gap-3">
               {saved ? <span className="text-[12.5px] text-green-600">Saved</span> : null}
-              {state.canManage ? (
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={save}
-                  className="h-9 rounded-[10px] bg-accent-500 px-4 text-[13px] font-medium text-onaccent hover:bg-accent-600 disabled:opacity-60"
-                >
-                  {isSaving ? 'Saving…' : 'Save'}
-                </button>
-              ) : (
-                <span className="text-[12.5px] text-devr-elements-textTertiary">
-                  Only the owner or an admin can change sharing.
-                </span>
-              )}
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={save}
+                className="h-9 rounded-[10px] bg-accent-500 px-4 text-[13px] font-medium text-onaccent hover:bg-accent-600 disabled:opacity-60"
+              >
+                {isSaving ? 'Saving…' : 'Save'}
+              </button>
             </div>
           </div>
         )}

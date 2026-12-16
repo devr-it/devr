@@ -16,6 +16,14 @@ export type SetupStepId = (typeof SETUP_STEPS)[number]['id'];
 /** Steps that can be skipped (everything after the AI key is optional). */
 export const OPTIONAL_STEPS: SetupStepId[] = ['hosting', 'connections'];
 
+/** Steps a Devr Cloud server skips: it runs AI, hosting and connections on the platform's own accounts. */
+export const PLATFORM_RUN_STEPS: readonly SetupStepId[] = ['ai', 'hosting', 'connections'];
+
+/** The steps a server shows. */
+export function setupSteps(platformRuns: boolean): ReadonlyArray<(typeof SETUP_STEPS)[number]> {
+  return platformRuns ? SETUP_STEPS.filter((step) => !PLATFORM_RUN_STEPS.includes(step.id)) : SETUP_STEPS;
+}
+
 /** Workspace keys set up on the "Where apps go" step, so the Connections step doesn't ask again. */
 export const HOSTING_SERVICE_IDS = ['github', 'railway'];
 

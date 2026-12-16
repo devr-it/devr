@@ -11,6 +11,7 @@ import { chatMetadata, description as chatTitle } from '~/lib/persistence/useCha
 import { streamingState as replyStreaming } from '~/lib/stores/streaming';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 const DIALOG_NOTE =
   "Saves the project's source as a new commit. Installed packages, build output and .env files stay out.";
@@ -62,7 +63,7 @@ function PushDialog({ onClose }: { onClose: () => void }) {
       );
       onClose();
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : 'Saving to GitHub failed.');
+      setProblem(userMessage(failure, 'Saving to GitHub failed.', 'GitHub'));
     } finally {
       setProgress('');
     }

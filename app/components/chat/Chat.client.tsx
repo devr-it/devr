@@ -51,7 +51,7 @@ import { buildTiming } from '~/lib/runtime/buildTiming';
 import { buildBriefStore } from '~/lib/stores/build-brief';
 import { chatStore } from '~/lib/stores/chat';
 import { chatDocuments, documentsText } from '~/lib/stores/chat-documents';
-import { generatingTeammate, projectAccess } from '~/lib/stores/collab';
+import { canEditProject, generatingTeammate, projectAccess } from '~/lib/stores/collab';
 import { libraryForRequest } from '~/lib/stores/library';
 import { teamDefaultsStore } from '~/lib/stores/providers';
 import { qaActive } from '~/lib/stores/qa';
@@ -79,8 +79,7 @@ const appShowing = () => workbenchStore.previews.get().some((entry) => entry.rea
 
 /** A collaborator who may look at this project but not change it. */
 function viewOnly() {
-  const grant = projectAccess.get();
-  return grant?.access === 'view' && grant.chatId === chatId.get();
+  return !canEditProject(projectAccess.get());
 }
 
 const publishStreaming = (on: boolean) => streamingState.set(on);
@@ -567,8 +566,8 @@ function LiveChat(props: LiveChatProps) {
       return;
     }
 
+    // Viewers have no composer (see ViewOnlyNotice); this only guards sends from elsewhere.
     if (viewOnly()) {
-      toast.info('You can view this project but not change it. Ask the owner for edit access.');
       return;
     }
 
@@ -637,6 +636,11 @@ function LiveChat(props: LiveChatProps) {
 
     if (prompt) {
       setQuery({});
+
+      if (viewOnly()) {
+        return;
+      }
+
       void leaveLanding();
       void send(draft.toMessage(tag(prompt), false));
     }
@@ -651,7 +655,11 @@ function LiveChat(props: LiveChatProps) {
   const latestRoute = useRef(routeQuickAction);
   latestRoute.current = routeQuickAction;
 
-  const append = useCallback((message: UIMessage) => void latestRoute.current(message), []);
+  const append = useCallback((message: UIMessage) => {
+    if (!viewOnly()) {
+      void latestRoute.current(message);
+    }
+  }, []);
 
   const autoNote = useAutoRepair({
     budget,

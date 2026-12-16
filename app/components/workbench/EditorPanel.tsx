@@ -10,6 +10,7 @@ import { CodeMirrorEditor } from '~/components/editor/codemirror/CodeMirrorEdito
 import type * as Editor from '~/components/editor/codemirror/CodeMirrorEditor';
 import { PanelHeader } from '~/components/ui/PanelHeader';
 import { PanelHeaderButton } from '~/components/ui/PanelHeaderButton';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { themeStore as colorSchemeStore } from '~/lib/stores/theme';
 import type { FileHistory as ChangeTrail } from '~/types/actions';
 import { WORK_DIR as PROJECT_ROOT } from '~/utils/constants';
@@ -68,19 +69,22 @@ const TAB_BUTTON_CLASS = [
 ].join(' ');
 
 /** Left column: the file tree, project search and the lock list, one tab each. */
-function Sidebar(props: EditorPanelProps) {
+function Sidebar({ canEdit, ...props }: EditorPanelProps & { canEdit: boolean }) {
+  // Locks keep the AI off a file; someone who can only view has no AI to keep off.
+  const tabs = canEdit ? SIDEBAR_TABS : SIDEBAR_TABS.filter(({ id }) => id !== 'locks');
+
   return (
     <Tabs.Root defaultValue={SIDEBAR_TABS[0].id} className="flex h-full flex-col">
       <PanelHeader className="w-full px-1 text-sm font-medium text-devr-elements-textSecondary">
         <Tabs.List className="flex h-full flex-shrink-0 items-center">
-          {SIDEBAR_TABS.map(({ id, title }) => (
+          {tabs.map(({ id, title }) => (
             <Tabs.Trigger key={id} value={id} className={TAB_BUTTON_CLASS}>
               {title}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
       </PanelHeader>
-      {SIDEBAR_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <Tabs.Content key={tab.id} value={tab.id} className="flex-grow overflow-auto focus-visible:outline-none">
           {tab.render(props)}
         </Tabs.Content>
@@ -136,6 +140,7 @@ function DocumentBar({
 /** The Code view: a resizable sidebar on the left and the editor for the open file on the right. */
 export const EditorPanel = memo((props: EditorPanelProps) => {
   const colorScheme = useStore(colorSchemeStore);
+  const canEdit = useCanEdit();
   const doc = props.editorDocument;
   const openPath = doc?.filePath;
   const dirty = openPath !== undefined && props.unsavedFiles instanceof Set && props.unsavedFiles.has(openPath);
@@ -143,7 +148,7 @@ export const EditorPanel = memo((props: EditorPanelProps) => {
   return (
     <Split.Group orientation="horizontal">
       <Split.Panel collapsible minSize={15} defaultSize={20} className="border-r border-devr-elements-borderColor">
-        <Sidebar {...props} />
+        <Sidebar {...props} canEdit={canEdit} />
       </Split.Panel>
       <Split.Separator />
       <Split.Panel minSize={20} defaultSize={80} className="flex flex-col">
@@ -151,7 +156,7 @@ export const EditorPanel = memo((props: EditorPanelProps) => {
           <DocumentBar
             files={props.files}
             filePath={openPath}
-            dirty={dirty}
+            dirty={dirty && canEdit}
             onSelect={props.onFileSelect}
             onSave={props.onFileSave}
             onReset={props.onFileReset}
@@ -162,11 +167,11 @@ export const EditorPanel = memo((props: EditorPanelProps) => {
             doc={doc}
             theme={colorScheme}
             settings={TAB_SIZE_TWO}
-            editable={doc !== undefined && !props.isStreaming}
+            editable={doc !== undefined && !props.isStreaming && canEdit}
             autoFocusOnDocumentChange={!isTouchLayout()}
             onChange={props.onEditorChange}
             onScroll={props.onEditorScroll}
-            onSave={props.onFileSave}
+            onSave={canEdit ? props.onFileSave : undefined}
           />
         </div>
       </Split.Panel>

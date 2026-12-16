@@ -123,11 +123,14 @@ export async function refreshTeamDefaults() {
 
     const config = (await response.json()) as { teamMode?: boolean } & Partial<TeamDefaults>;
 
-    if (!config.teamMode || !Array.isArray(config.providers) || config.providers.length === 0) {
+    const providers = Array.isArray(config.providers) ? config.providers : [];
+
+    // A Devr Cloud server says so even before its platform keys are set: nobody there picks a model.
+    if (!config.teamMode || (providers.length === 0 && config.platformKeysOnly !== true)) {
       return;
     }
 
-    const enabled = new Set(config.providers);
+    const enabled = new Set(providers);
     const next: ProviderConfigs = {};
 
     for (const [name, provider] of Object.entries(providersStore.get())) {
@@ -137,7 +140,7 @@ export async function refreshTeamDefaults() {
     providersStore.set(next);
     persist(next);
     teamDefaultsStore.set({
-      providers: config.providers,
+      providers,
       defaultProvider: config.defaultProvider,
       defaultModel: config.defaultModel,
       platformKeysOnly: config.platformKeysOnly === true,

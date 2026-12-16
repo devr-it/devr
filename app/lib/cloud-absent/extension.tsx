@@ -21,5 +21,4 @@ export const cloudExtension = {
   systemReasons: {},
   tenantTables: [] as Ext['tenantTables'],
   globalTables: [] as Ext['globalTables'],
-  copy: {} as Ext['copy'],
 } as const satisfies CloudExtension;

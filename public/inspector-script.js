@@ -16,6 +16,9 @@
 
   var LOC = 'data-devr-loc';
   var USE = 'data-devr-use';
+
+  // Projects made before Devr got its name carry the previous one in their stamps.
+  var OLD = 'data-' + ['ship', 'yard'].join('');
   var ACCENT = '#0d99ff';
 
   var active = false;
@@ -224,7 +227,20 @@
 
   /* ---------- Selection ---------- */
 
+  function chooseStamps() {
+    if (!document.querySelector('[data-devr-loc],[data-devr-use]')) {
+      var old = Boolean(document.querySelector('[' + OLD + '-loc],[' + OLD + '-use]'));
+      LOC = old ? OLD + '-loc' : 'data-devr-loc';
+      USE = old ? OLD + '-use' : 'data-devr-use';
+    } else {
+      LOC = 'data-devr-loc';
+      USE = 'data-devr-use';
+    }
+  }
+
   function hasStamps() {
+    chooseStamps();
+
     return Boolean(document.querySelector('[' + LOC + '],[' + USE + ']'));
   }
 
@@ -565,6 +581,8 @@
   }
 
   function reselect(loc, use, index) {
+    chooseStamps();
+
     var attribute = loc ? LOC : use ? USE : null;
 
     if (!attribute) {

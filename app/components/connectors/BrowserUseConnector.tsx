@@ -11,6 +11,7 @@ import {
 } from '~/lib/connectors/browser-use';
 import { useMCPStore as useConnectors } from '~/lib/stores/mcp';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /** Hub → Connectors → Browser Use. */
 export default function BrowserUseConnector() {
@@ -42,7 +43,7 @@ export default function BrowserUseConnector() {
       setKey('');
       notify.success(`Browser Use is connected with ${tools} tools.`);
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : 'Browser Use did not accept this key.');
+      setProblem(userMessage(failure, 'Browser Use did not accept this key.'));
     } finally {
       setBusy(false);
     }

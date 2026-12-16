@@ -7,7 +7,11 @@
  * Who may sign in with a provider:
  *  - someone already linked to that provider account (provider + subject),
  *  - an existing person whose email matches the provider's verified email
- *    (the provider account is then linked to them),
+ *    (the provider account is then linked to them). If that account's email was
+ *    never confirmed (an email signup on Devr Cloud), anyone could have made it,
+ *    so it is never simply linked: when it owns an organization nobody else has
+ *    joined, the provider's verified owner of the address takes it over (its
+ *    password and sessions stop working); otherwise sign-in is refused,
  *  - someone with a pending invitation for that email (the account is created
  *    and the invitation accepted, with the invitation's role).
  *  - Devr Cloud only, from /signup (intent "signup"): anyone else gets a new
@@ -74,6 +78,12 @@ export interface KnownPerson {
   id: string;
   email: string;
   disabled: boolean;
+
+  /** Signed up with this email and never confirmed it (Devr Cloud). */
+  emailUnverified?: boolean;
+
+  /** Owns an organization that has no other people in it (nothing to take over but their own). */
+  soleOwner?: boolean;
 }
 
 export interface PendingInvite {
@@ -107,13 +117,21 @@ export interface SignInFacts {
   signupOpen?: boolean;
 }
 
+/*
+ * takeover: the account's email was never confirmed; the provider proved who owns
+ * it, so the account is reset to them (unusable password, every session ended,
+ * email marked confirmed) before the provider account is linked.
+ */
 export type SignInDecision =
-  | { kind: 'signin'; userId: string; link: boolean }
+  | { kind: 'signin'; userId: string; link: boolean; takeover?: true }
   | { kind: 'join'; invite: PendingInvite }
   | { kind: 'signup' }
   | { kind: 'refuse'; reason: RefusalReason; message: string };
 
-export type RefusalReason = 'no-account' | 'disabled' | 'invite-invalid' | 'invite-mismatch';
+export type RefusalReason = 'no-account' | 'disabled' | 'invite-invalid' | 'invite-mismatch' | 'unverified-account';
+
+export const unverifiedAccountMessage = (email: string) =>
+  `The Devr account for ${email} has not confirmed its email yet, so it can’t be linked to this sign-in. Sign in with its password and confirm the email, or use “Forgot password?” on the sign-in page to get a link at ${email}.`;
 
 export const noAccountMessage = (email: string) =>
   `No Devr account for ${email}. Ask your team owner for an invitation.`;
@@ -131,10 +149,24 @@ const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 export function decideSignIn(facts: SignInFacts): SignInDecision {
   const email = facts.email.trim().toLowerCase();
 
-  const signIn = (person: KnownPerson, link: boolean): SignInDecision =>
-    person.disabled
-      ? { kind: 'refuse', reason: 'disabled', message: DISABLED_MESSAGE }
-      : { kind: 'signin', userId: person.id, link };
+  const signIn = (person: KnownPerson, link: boolean): SignInDecision => {
+    if (person.disabled) {
+      return { kind: 'refuse', reason: 'disabled', message: DISABLED_MESSAGE };
+    }
+
+    /*
+     * Linking by email trusts that the account's owner controls the address. An
+     * unconfirmed account may have been made by someone else to wait for its owner:
+     * the provider's verified owner takes it over only when that harms nobody else.
+     */
+    if (link && person.emailUnverified) {
+      return person.soleOwner
+        ? { kind: 'signin', userId: person.id, link, takeover: true }
+        : { kind: 'refuse', reason: 'unverified-account', message: unverifiedAccountMessage(email) };
+    }
+
+    return { kind: 'signin', userId: person.id, link };
+  };
 
   if (facts.inviteFromLink !== undefined) {
     const invite = facts.inviteFromLink;

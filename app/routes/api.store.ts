@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
-import { sandboxConfig } from '~/lib/.server/sandbox/client';
+import { projectRuntimeChoice } from '~/lib/.server/project-runtime-choice';
 import { getTeamEnv, isTeamModeConfigured, withSql } from '~/lib/.server/team/sql';
 import { runStoreOperation, StoreError } from '~/lib/.server/team/store';
 
@@ -12,8 +12,11 @@ const noStore = { 'Cache-Control': 'no-store' };
 export async function loader({ context }: LoaderFunctionArgs) {
   const env = getTeamEnv(context);
 
+  // The same decision the page's isolation headers follow.
+  const sandboxes = projectRuntimeChoice(env) === 'sandboxes';
+
   if (!isTeamModeConfigured(env)) {
-    return Response.json({ teamMode: false }, { headers: noStore });
+    return Response.json({ teamMode: false, sandboxes }, { headers: noStore });
   }
 
   const user = context.teamUser;
@@ -21,7 +24,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
   return Response.json(
     {
       teamMode: true,
-      sandboxes: Boolean(sandboxConfig(env as unknown as Record<string, string | undefined>)),
+      sandboxes,
       user: user ? { id: user.id, name: user.name, email: user.email, role: user.role } : null,
     },
     { headers: noStore },

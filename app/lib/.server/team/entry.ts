@@ -9,7 +9,7 @@ import { isAdminRole } from '~/lib/team/roles';
  * 1. No admin yet: every page leads to /setup (first-run setup).
  * 2. Signed-in admin, no AI key anywhere: the Studio home leads to /setup,
  *    unless they chose "Set up later" (a short-lived cookie).
- * 3. Signed-out visitor at /: the public landing page.
+ * 3. Signed-out visitor at /: the public landing page on Devr Cloud, sign-in on a self-hosted server.
  * 4. Signed-out visitor anywhere else that needs an account: sign in, then back.
  */
 
@@ -89,7 +89,7 @@ export function entryRedirect(facts: EntryFacts): string | null {
   }
 
   if (pathname === '/') {
-    return LANDING_PATH;
+    return openSignup ? LANDING_PATH : '/login';
   }
 
   return `/login?next=${encodeURIComponent(pathname + search)}`;

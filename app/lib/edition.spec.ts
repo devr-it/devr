@@ -19,6 +19,7 @@ vi.mock('@devr/cloud/.server/edition', async (importOriginal) => {
 });
 
 const { COMMUNITY_EDITION, editionName } = await import('~/lib/edition');
+const { CLOUD_CODE_PRESENT } = await import('@devr/cloud/present');
 const { getEdition } = await import('~/lib/.server/edition');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -36,7 +37,7 @@ describe('editions', () => {
     expect(editionName(undefined)).toBe('community');
     expect(editionName({ DEVR_EDITION: 'community' })).toBe('community');
     expect(editionName({ DEVR_EDITION: 'enterprise' })).toBe('community');
-    expect(editionName({ DEVR_EDITION: ' Cloud ' })).toBe('cloud');
+    expect(editionName({ DEVR_EDITION: ' Cloud ' })).toBe(CLOUD_CODE_PRESENT ? 'cloud' : 'community');
   });
 
   it('in Community allows every call, meters nothing and has no edition pages, without loading Cloud', async () => {

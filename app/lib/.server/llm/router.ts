@@ -88,6 +88,32 @@ export function userText(message: ChatMessage) {
 const AUTO_MARKER = /^\[Model: (auto|auto-quality|auto-fast)\]\n\n(?:\[Provider: [^\]]*\]\n\n)?/;
 
 /** Rewrites every Auto marker so the rest of the pipeline sees a real model and provider. */
+const ANY_MODEL_MARKER = /^\[Model: [^\]]*\]\n\n(?:\[Provider: [^\]]*\]\n\n)?/;
+
+/**
+ * Every person message asks for Auto, whatever model or service the client named: for a server
+ * where the platform picks the model (Devr Cloud), so a hand-made request cannot choose one.
+ */
+export function forceAutoModel<T extends ChatMessage>(messages: T[]): T[] {
+  const swap = (text: string) =>
+    ANY_MODEL_MARKER.test(text) ? text.replace(ANY_MODEL_MARKER, '[Model: auto]\n\n') : text;
+
+  return messages.map((message) => {
+    if (message.role !== 'user') {
+      return message;
+    }
+
+    const next = { ...message } as T & { content?: unknown };
+    next.parts = message.parts?.map((part) => (part.type === 'text' ? { ...part, text: swap(part.text) } : part));
+
+    if (typeof next.content === 'string') {
+      next.content = swap(next.content);
+    }
+
+    return next;
+  });
+}
+
 export function applyModel<T extends ChatMessage>(messages: T[], model: string, provider?: string): T[] {
   const swap = (text: string) =>
     AUTO_MARKER.test(text)

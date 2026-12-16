@@ -5,7 +5,7 @@ import { randomToken, sha256Hex } from './password';
 import { audit, type RequestMeta } from './security';
 import type { Sql } from './sql';
 import { getProjectAccess } from './store';
-import { sendEmail, type MailContext } from '~/lib/.server/email';
+import { emailBaseUrl, sendEmail, type MailContext } from '~/lib/.server/email';
 import { appInviteEmail } from '~/lib/.server/email/templates';
 import {
   INVITE_DAYS,
@@ -174,7 +174,14 @@ export async function runInviteAction(
       ? await sendEmail(options.mail, {
           kind: 'app_invite',
           to: email,
-          ...appInviteEmail({ appName, inviterName: user.name || user.email, role, link, expiresDays: INVITE_DAYS }),
+          ...appInviteEmail({
+            appName,
+            inviterName: user.name || user.email,
+            role,
+            link,
+            expiresDays: INVITE_DAYS,
+            studioUrl: emailBaseUrl(options.mail.env as Record<string, unknown>),
+          }),
           dedupeKey: `app-invite:${tokenHash}`,
         })
       : { status: 'not_configured' as const };

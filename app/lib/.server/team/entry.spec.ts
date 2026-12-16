@@ -16,7 +16,8 @@ const page = (overrides: Partial<EntryFacts>): EntryFacts => ({
 
 describe('landing page redirect', () => {
   it('sends signed-out visitors at / to the landing page', () => {
-    expect(entryRedirect(page({}))).toBe('/welcome');
+    expect(entryRedirect(page({}))).toBe('/login');
+    expect(entryRedirect(page({ openSignup: true }))).toBe('/welcome');
   });
 
   it('keeps signed-in people on the Studio', () => {
@@ -57,7 +58,7 @@ describe('landing page redirect', () => {
   });
 
   it('still shows the landing page when the setup status is unknown (database down)', () => {
-    expect(entryRedirect(page({ status: null }))).toBe('/welcome');
+    expect(entryRedirect(page({ status: null }))).toBe('/login');
     expect(entryRedirect(page({ status: null, user: admin }))).toBeNull();
   });
 });
@@ -142,7 +143,7 @@ describe('team gate', () => {
   it('shows signed-out visitors the landing page instead of the sign-in form', async () => {
     const result = await teamGate(html('/'), env);
 
-    expect('response' in result && result.response.headers.get('Location')).toBe('/welcome');
+    expect('response' in result && result.response.headers.get('Location')).toBe('/login');
   });
 
   it('lets signed-in people straight into the Studio', async () => {

@@ -5,7 +5,13 @@ import { cloudExtension } from '@devr/cloud/extension';
 const CORE_SECTIONS = [
   { id: 'account', label: 'Account', icon: 'i-ph:user-circle', summary: 'Your name, photo, password and devices' },
   { id: 'appearance', label: 'Appearance', icon: 'i-ph:circle-half', summary: 'Light or dark' },
-  { id: 'models', label: 'Models', icon: 'i-ph:sparkle', summary: 'Which AI services Devr can use' },
+  {
+    id: 'models',
+    label: 'Models',
+    icon: 'i-ph:sparkle',
+    summary: 'Which AI services Devr can use',
+    selfHostedOnly: true,
+  },
   {
     id: 'connectors',
     label: 'Connectors',
@@ -18,6 +24,7 @@ const CORE_SECTIONS = [
     icon: 'i-ph:rocket-launch',
     summary: 'Where apps run, and where their code and data go',
     adminOnly: true,
+    selfHostedOnly: true,
   },
   {
     id: 'usage',
@@ -50,6 +57,9 @@ export type SettingsSection = (CoreSection | CloudSection) & {
   adminOnly?: boolean;
   teamOnly?: boolean;
   cloudOnly?: boolean;
+
+  /** Hidden on a server running as Devr Cloud, where the platform runs this for everyone (AI, hosting). */
+  selfHostedOnly?: boolean;
 };
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = (CORE_SECTIONS as readonly SettingsSection[]).flatMap(
@@ -73,13 +83,19 @@ export function isCloudSection(id: SettingsSectionId): boolean {
   return SETTINGS_SECTIONS.some((section) => section.id === id && Boolean(section.cloudOnly));
 }
 
+/** Sections a Devr Cloud server hides: the platform runs them, so there is nothing to set up. */
+export function isSelfHostedSection(id: SettingsSectionId): boolean {
+  return SETTINGS_SECTIONS.some((section) => section.id === id && Boolean(section.selfHostedOnly));
+}
+
 /** The sections a person sees. */
 export function visibleSections(isAdmin: boolean, teamMode = isAdmin, cloud = false) {
   return SETTINGS_SECTIONS.filter(
     (section) =>
       (isAdmin || !isAdminSection(section.id)) &&
       (teamMode || !isTeamSection(section.id)) &&
-      (cloud || !isCloudSection(section.id)),
+      (cloud || !isCloudSection(section.id)) &&
+      !(cloud && isSelfHostedSection(section.id)),
   );
 }
 

@@ -257,15 +257,19 @@ export function CommandPalette({ isAdmin = false, cloud = false }: { isAdmin?: b
         shortcut: 'go-apps',
         run: go('/apps'),
       },
-      {
-        id: 'team',
-        group: 'Go to',
-        label: 'Team & access',
-        icon: 'i-ph:users-three',
-        keywords: 'members invite people',
-        shortcut: 'go-team',
-        run: go('/team'),
-      },
+      ...(isAdmin
+        ? [
+            {
+              id: 'team',
+              group: 'Go to',
+              label: 'Team & access',
+              icon: 'i-ph:users-three',
+              keywords: 'members invite people',
+              shortcut: 'go-team',
+              run: go('/team'),
+            } as const,
+          ]
+        : []),
       { id: 'design', group: 'Go to', label: 'Brand & style guide', icon: 'i-ph:swatches', run: go('/design') },
       {
         id: 'settings',

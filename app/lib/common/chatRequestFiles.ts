@@ -1,5 +1,5 @@
 import type { FileMap } from '~/lib/stores/files';
-import { MEMORY_PATH } from '~/lib/team/project-memory';
+import { MEMORY_PATH, OLD_MEMORY_PATH } from '~/lib/team/project-memory';
 
 /**
  * Chooses which files ride along with a chat request.
@@ -18,7 +18,7 @@ export function getChatRequestFiles(files: FileMap, nativeAgent: boolean): FileM
       return [];
     }
 
-    if (filePath === MEMORY_PATH && item.type === 'file') {
+    if ((filePath === MEMORY_PATH || filePath === OLD_MEMORY_PATH) && item.type === 'file') {
       return [[filePath, item]];
     }
 

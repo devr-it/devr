@@ -62,9 +62,8 @@ export function BackupsCard({ state, action, busy }: { state: AppBackupsState; a
 
       {state.ownServer ? (
         <p className="mt-3 rounded-[12px] bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-800 dark:text-amber-300">
-          <span className="font-medium">Coming soon for this app’s own database.</span> Devr can’t back up the database
-          on the app’s own server yet. Until then, every publish checks database updates first and stops if one would
-          delete saved data.
+          <span className="font-medium">This app’s own database is not in these backups.</span> Every publish checks
+          database updates first and stops if one would delete saved data.
         </p>
       ) : null}
 

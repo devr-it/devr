@@ -1,7 +1,7 @@
 import { appUrl } from './apps';
 import type { TeamUser } from './auth';
 import type { Sql, TeamEnv } from './sql';
-import { isAdminRole } from '~/lib/team/roles';
+import { canDeleteProject, isAdminRole } from '~/lib/team/roles';
 
 /*
  * Cards for the Projects page: every project the user can open, with who owns
@@ -16,6 +16,7 @@ export interface ProjectCard {
   owner: string | null;
   mine: boolean;
   access: 'owner' | 'edit' | 'view';
+  canDelete: boolean;
   updatedAt: string;
   updatedBy: string | null;
   messageCount: number;
@@ -104,6 +105,7 @@ export async function listProjectCards(sql: Sql, env: TeamEnv, user: TeamUser): 
       owner: row.owner_name,
       mine: row.owner_id === user.id,
       access: row.access as ProjectCard['access'],
+      canDelete: canDeleteProject(user, row.owner_id),
       updatedAt: new Date(row.updated_at).toISOString(),
       updatedBy: row.updated_by_name,
       messageCount: row.message_count,

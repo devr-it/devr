@@ -117,7 +117,9 @@ export function SlotPicker({
 }) {
   const labelId = useId();
   const info = SLOT_LABELS[slot];
-  const options = PROVIDERS.filter((item) => item.slot === slot);
+
+  // Only what works today; a saved choice stays visible even if it no longer does.
+  const options = PROVIDERS.filter((item) => item.slot === slot && (!item.comingSoon || item.id === value));
 
   return (
     <div
@@ -142,7 +144,7 @@ export function SlotPicker({
               disabled={disabled || (!usable && !selected)}
               title={
                 option.comingSoon
-                  ? 'Coming soon'
+                  ? 'Not available'
                   : usable
                     ? option.summary
                     : `Connect ${connectionLabels(option.needs)} first`
@@ -163,11 +165,6 @@ export function SlotPicker({
                 <ServiceLogo id={option.id} name={option.label} size="xs" />
               )}
               {option.label}
-              {option.comingSoon ? (
-                <span className="rounded-full bg-devr-elements-background-depth-3 px-1.5 text-[10.5px] font-medium text-devr-elements-textTertiary">
-                  Soon
-                </span>
-              ) : null}
             </button>
           );
         })}
@@ -578,6 +575,11 @@ function PickPreview({ view }: { view: HostingSettingsView }) {
         {SAMPLE_APPS.map((sample) => {
           const advice = recommendStack(sample.needs, connections);
 
+          // Nothing Devr can publish to yet suits this kind of app.
+          if (advice.comingSoon) {
+            return null;
+          }
+
           return (
             <li key={sample.label} className="flex flex-wrap gap-x-1.5 text-[12.5px] text-devr-elements-textSecondary">
               <span>{sample.label}</span>
@@ -586,7 +588,7 @@ function PickPreview({ view }: { view: HostingSettingsView }) {
               <span className="font-medium text-devr-elements-textPrimary">{advice.headline}</span>
               {advice.ready ? null : (
                 <span className="text-amber-700 dark:text-amber-300">
-                  {advice.comingSoon ? '(coming soon)' : `(connect ${connectionLabels(advice.needsSetup)} first)`}
+                  {`(connect ${connectionLabels(advice.needsSetup)} first)`}
                 </span>
               )}
             </li>
@@ -679,7 +681,6 @@ export function WhereAppsGo({ variant = 'settings' }: { variant?: 'settings' | '
   };
 
   const working = CONNECTIONS.filter((item) => !item.comingSoon);
-  const soon = CONNECTIONS.filter((item) => item.comingSoon);
 
   return (
     <div className="flex flex-col gap-8">
@@ -864,31 +865,6 @@ export function WhereAppsGo({ variant = 'settings' }: { variant?: 'settings' | '
               </li>
             );
           })}
-        </ul>
-
-        <h3 className="mb-2 mt-5 text-[13px] font-medium text-devr-elements-textSecondary">Coming soon</h3>
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {soon.map((connection) => (
-            <li
-              key={connection.id}
-              className="flex items-center gap-2.5 rounded-[12px] border border-dashed border-devr-elements-borderColor px-3.5 py-2.5"
-            >
-              <ServiceLogo
-                id={connection.id}
-                name={connection.label}
-
-                size="md"
-                className="opacity-70 grayscale-[35%]"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-devr-elements-textSecondary">
-                  {connection.label}
-                </span>
-                <span className="block truncate text-[12px] text-devr-elements-textTertiary">{connection.summary}</span>
-              </span>
-              <span className="shrink-0 text-[11px] font-medium text-devr-elements-textTertiary">Coming soon</span>
-            </li>
-          ))}
         </ul>
       </section>
 

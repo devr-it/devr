@@ -13,4 +13,4 @@
 - [ ] New behavior has tests; provider code is tested against fakes, never real APIs
 - [ ] No keys or tokens can reach the browser, the AI, logs or error messages
 - [ ] Interface text is short and plain; docs (README, TEAM_MODE.md) updated if setup or settings changed
-- [ ] New hosting provider: contract test and a named owner in docs/ROADMAP.md (see CONTRIBUTING.md)
+- [ ] New hosting provider: contract test and a named owner (see CONTRIBUTING.md)

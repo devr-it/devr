@@ -194,6 +194,11 @@ const TOKEN_KEY = 'studio.session:' + API;
 const listeners = new Set();
 let current;
 
+// In the Studio's in-browser preview the browser never hands a pop-up back to the page that opened it,
+// so there the pop-up is opened at its final address and its closing can't be seen.
+const detachedPopups =
+  typeof window !== 'undefined' && window !== window.top && location.hostname.endsWith('.webcontainer-api.io');
+
 export class StudioError extends Error {
   constructor(message, status, code) {
     super(message);
@@ -337,11 +342,15 @@ export const auth = {
     }
 
     // Studio preview: approve in a popup, then collect the session with a secret only this page knows.
-    const popup = window.open('', 'devr-signin', 'width=480,height=680');
-    if (!popup) throw new StudioError('Allow pop-ups for this page to sign in with Devr.', 400, 'popup_blocked');
+    const popup = detachedPopups ? null : window.open('', 'devr-signin', 'width=480,height=680');
+    if (!popup && !detachedPopups) {
+      throw new StudioError('Allow pop-ups for this page to sign in with Devr.', 400, 'popup_blocked');
+    }
 
     const verifier = randomHex(32);
-    popup.location.href = signinUrl({ challenge: await sha256Hex(verifier) });
+    const signinPage = signinUrl({ challenge: await sha256Hex(verifier) });
+    if (popup) popup.location.href = signinPage;
+    else window.open(signinPage, 'devr-signin', 'width=480,height=680');
 
     const deadline = Date.now() + 5 * 60 * 1000;
     let closedChecks = 0;
@@ -352,11 +361,11 @@ export const auth = {
       try {
         const data = await request('POST', 'auth/devr', { verifier });
         setSession(data);
-        try { popup.close(); } catch {}
+        try { popup?.close(); } catch {}
         return data.user;
       } catch (error) {
         if (error.code !== 'pending') throw error;
-        if (popup.closed && ++closedChecks > 1) throw new StudioError('Sign-in was cancelled.', 400, 'cancelled');
+        if (popup?.closed && ++closedChecks > 1) throw new StudioError('Sign-in was cancelled.', 400, 'cancelled');
       }
     }
 
@@ -501,19 +510,20 @@ export const connections = {
   status: connectionStatus,
   async connect(provider) {
     // Opened right away, while the click still counts, so pop-up blockers allow it.
-    const popup = window.open('', 'devr-connect', 'width=520,height=720');
-    if (!popup) throw new StudioError('Allow pop-ups for this page to connect.', 400, 'popup_blocked');
+    const popup = detachedPopups ? null : window.open('', 'devr-connect', 'width=520,height=720');
+    if (!popup && !detachedPopups) throw new StudioError('Allow pop-ups for this page to connect.', 400, 'popup_blocked');
 
     let session;
 
     try {
       session = await connectionCall('POST', encodeURIComponent(provider) + '/session');
     } catch (error) {
-      try { popup.close(); } catch {}
+      try { popup?.close(); } catch {}
       throw error;
     }
 
-    popup.location.href = session.connectLink;
+    if (popup) popup.location.href = session.connectLink;
+    else window.open(session.connectLink, 'devr-connect', 'width=520,height=720');
 
     const deadline = Date.now() + 10 * 60 * 1000;
     let closedChecks = 0;
@@ -523,11 +533,11 @@ export const connections = {
       const item = await connectionStatus(provider).catch(() => null);
 
       if (item && item.connected) {
-        try { popup.close(); } catch {}
+        try { popup?.close(); } catch {}
         return item;
       }
 
-      if (popup.closed && ++closedChecks > 2) throw new StudioError('Connecting was cancelled.', 400, 'cancelled');
+      if (popup?.closed && ++closedChecks > 2) throw new StudioError('Connecting was cancelled.', 400, 'cancelled');
     }
 
     throw new StudioError('Connecting took too long. Try again.', 408, 'timeout');

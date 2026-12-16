@@ -4,7 +4,7 @@ import * as rules from './projectMcp.support';
 import type { ProjectProcess as Spawned } from '~/lib/devr-runtime/types';
 import { projectRuntime as runtimeReady } from '~/lib/project-runtime';
 import { markWorkspaceUsed as noteRuntimeUse } from '~/lib/project-runtime/workspace-usage';
-import { noteProcessExit, noteProcessOutput, noteProcessStarted } from '~/lib/stores/dev-server';
+import { noteProcessExit, noteProcessOutput, noteProcessStarted, noteProcessStopped } from '~/lib/stores/dev-server';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
 
 /*
@@ -238,7 +238,10 @@ export function registerCommandTools(server: ToolServer, scope: BridgeScope) {
     // The working directory defaults to the project root; an absolute cwd fails with ENOENT.
     noteRuntimeUse(runtime);
 
-    const handle = await runtime.spawn('/bin/jsh', ['-c', command]);
+    // A dev server is marked as one, so the sandbox can start it again after a pause.
+    const handle = await (purpose === 'run'
+      ? runtime.spawn('/bin/jsh', ['-c', command], { purpose })
+      : runtime.spawn('/bin/jsh', ['-c', command]));
 
     try {
       stopIfCancelled(signal);
@@ -270,8 +273,10 @@ export function registerCommandTools(server: ToolServer, scope: BridgeScope) {
       write(chunk) {
         keep(chunk);
 
+        // Matched by process id, so it only ever reaches the project that started it.
+        noteProcessOutput(processId, chunk);
+
         if (scope.live()) {
-          noteProcessOutput(processId, chunk);
           workbench.writeToDevrTerminal(chunk);
         }
       },
@@ -295,14 +300,13 @@ export function registerCommandTools(server: ToolServer, scope: BridgeScope) {
         job.exitCode = code;
         await job.drained;
 
-        if (scope.live()) {
-          noteProcessExit(processId, code);
-        }
-
+        // Also once this bridge is out of date: the preview would show "Installing…" forever.
+        noteProcessExit(processId, code);
         scope.echo(`\r\n[Command exited with code ${code}]\r\n`);
       },
       () => {
         job.exitCode = -1;
+        noteProcessExit(processId, -1);
       },
     );
 
@@ -472,6 +476,8 @@ export function registerCommandTools(server: ToolServer, scope: BridgeScope) {
     }
 
     if (job.exitCode === undefined) {
+      noteProcessStopped(processId);
+
       try {
         job.handle.kill();
       } catch {

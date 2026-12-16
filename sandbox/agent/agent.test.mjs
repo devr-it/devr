@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { listFiles } from './files.mjs';
 import { parseListening, watchPorts } from './ports.mjs';
+import { runsSomething } from './procs.mjs';
 import { createAgent } from './server.mjs';
 
 const TOKEN = 't'.repeat(40);
@@ -323,4 +325,136 @@ test('the loopback forwarder gives up cleanly when nothing listens', async () =>
   const { connectLoopback } = await import('./ports.mjs');
   const result = await new Promise((resolve) => connectLoopback(1, resolve));
   assert.equal(result, null);
+});
+
+test('each piece of output says where it starts, so a cut viewer can continue', async () => {
+  const started = await call('POST', '/exec', { command: 'echo one; sleep 0.2; echo two' });
+  const seen = await events(`/exec/${started.json.id}/stream`, (event) => event.type === 'exit');
+  const pieces = seen.filter((event) => event.type === 'output');
+
+  assert.deepEqual(
+    pieces.map((event) => [event.at, event.data]),
+    [
+      [0, 'one\n'],
+      [4, 'two\n'],
+    ],
+  );
+});
+
+test('a second start of the same app server gives the one that runs', async () => {
+  const first = await call('POST', '/exec', { command: 'sleep 20', purpose: 'run' });
+  const again = await call('POST', '/exec', { command: 'sleep 20 ', purpose: 'run' });
+  const other = await call('POST', '/exec', { command: 'sleep 20' });
+
+  assert.equal(again.json.id, first.json.id);
+  assert.equal(again.json.reused, true);
+  assert.notEqual(other.json.id, first.json.id);
+
+  // Being stopped, it is not an answer any more.
+  await call('POST', `/exec/${first.json.id}/kill`);
+  const fresh = await call('POST', '/exec', { command: 'sleep 20', purpose: 'run' });
+  assert.notEqual(fresh.json.id, first.json.id);
+
+  await call('POST', `/exec/${fresh.json.id}/kill`);
+  await call('POST', `/exec/${other.json.id}/kill`);
+});
+
+test('a task makes the sandbox busy; the app server does not', async () => {
+  const until = async (busy) => {
+    for (let i = 0; i < 40 && (await call('GET', '/exec')).json.busy !== busy; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    assert.equal((await call('GET', '/exec')).json.busy, busy);
+  };
+
+  await until(false);
+
+  const server = await call('POST', '/exec', { command: 'sleep 20', purpose: 'run' });
+  await until(false);
+
+  const build = await call('POST', '/exec', { command: 'sleep 20' });
+  await until(true);
+
+  await call('POST', `/exec/${build.json.id}/kill`);
+  await until(false);
+  await call('POST', `/exec/${server.json.id}/kill`);
+});
+
+test('a terminal counts as busy only while something runs in it', () => {
+  const shell = [
+    { pid: 12, parent: 11, name: 'bash' },
+    { pid: 11, parent: 10, name: 'script' },
+    { pid: 10, parent: 1, name: 'sh' },
+    { pid: 99, parent: 1, name: 'node' },
+  ];
+
+  assert.equal(runsSomething(shell, 10), false);
+  assert.equal(runsSomething([{ pid: 13, parent: 12, name: 'npm install' }, ...shell], 10), true);
+});
+
+test('a woken sandbox starts its app server again, and only one that was started in it', async () => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'devr-wake-'));
+  const open = (token = TOKEN) => createAgent({ root: folder, token, port: 0 });
+  const note = path.join(folder, '.cache/devr/run.json');
+  const command = 'echo started >> runs.txt; sleep 20';
+  const runs = async () => (await fs.readFile(path.join(folder, 'runs.txt'), 'utf8').catch(() => '')).trim();
+
+  const start = async (port, body) =>
+    (
+      await fetch(`http://127.0.0.1:${port}/exec`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify(body),
+      })
+    ).json();
+
+  const first = await open();
+  const port = await first.listen();
+  assert.equal(await first.resume(), null);
+  await start(port, { command, purpose: 'run' });
+  await start(port, { command: 'echo a task' });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await first.close();
+  assert.equal(await runs(), 'started');
+
+  // Awake again: the server runs, and the Studio asking for it too does not start a second one.
+  const second = await open();
+  const resumed = await second.resume();
+  assert.equal(resumed.command, command);
+  assert.equal((await start(await second.listen(), { command, purpose: 'run' })).id, resumed.id);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await second.close();
+  assert.equal(await runs(), 'started\nstarted');
+
+  // The same note in another project's sandbox (a copy, an import), or changed, is not run.
+  const copy = await open('u'.repeat(40));
+  assert.equal(await copy.resume(), null);
+  await copy.close();
+
+  await fs.writeFile(note, JSON.stringify({ ...JSON.parse(await fs.readFile(note, 'utf8')), command: 'echo other' }));
+  const changed = await open();
+  assert.equal(await changed.resume(), null);
+  await changed.close();
+
+  await fs.rm(folder, { recursive: true, force: true });
+});
+
+test('a listing skips a file that goes away while it is read', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'devr-list-'));
+  await fs.writeFile(path.join(dir, 'kept.txt'), 'kept');
+  await fs.writeFile(path.join(dir, 'gone.txt'), 'gone');
+
+  const stat = fs.stat;
+  t.mock.method(fs, 'stat', async (file) => {
+    if (String(file).endsWith('gone.txt')) {
+      throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+    }
+
+    return stat(file);
+  });
+
+  const { entries } = await listFiles(dir);
+  assert.deepEqual(entries, [{ path: 'kept.txt', type: 'file', size: 4 }]);
+  await fs.rm(dir, { recursive: true, force: true });
 });

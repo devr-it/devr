@@ -16,6 +16,7 @@ import {
   type PendingInvite,
   type RefusalReason,
   type SignInMethods,
+  unverifiedAccountMessage,
 } from '~/lib/team/oauth';
 
 /*
@@ -100,7 +101,11 @@ export async function completeOAuthSignIn(
       select u.id, u.email, u.disabled from team_identities i join team_users u on u.id = i.user_id
       where i.provider = ${identity.provider} and i.subject = ${identity.subject}`;
     const [byEmail] = await sql<KnownPerson[]>`
-      select id, email, disabled from team_users where email = ${identity.email}`;
+      select u.id, u.email, u.disabled, u.email_unverified as "emailUnverified",
+        (u.role = 'owner' and not exists (
+          select 1 from team_users other where other.org_id = u.org_id and other.id <> u.id
+        )) as "soleOwner"
+      from team_users u where u.email = ${identity.email}`;
     const [inviteForEmail] = await sql<PendingInvite[]>`
       select email, role from team_invites
       where email = ${identity.email} and used_at is null and expires_at > now()
@@ -139,6 +144,28 @@ export async function completeOAuthSignIn(
       const [person] = await sql<{ email: string }[]>`select email from team_users where id = ${userId}`;
       const email = person?.email ?? identity.email;
 
+      if (decision.takeover) {
+        const taken = await takeOverUnverifiedAccount(sql, userId, identity.email);
+
+        if (!taken) {
+          await recordOAuthFailure(sql, meta.ip, identity.email);
+
+          return {
+            ok: false as const,
+            reason: 'unverified-account' as const,
+            error: unverifiedAccountMessage(identity.email),
+          };
+        }
+
+        await audit(sql, {
+          actorId: userId,
+          actorEmail: email,
+          action: 'identity.takeover',
+          ip: meta.ip,
+          detail,
+        });
+      }
+
       if (decision.link) {
         const inserted = await sql`
           insert into team_identities (org_id, provider, subject, user_id, email)
@@ -150,11 +177,14 @@ export async function completeOAuthSignIn(
         if (inserted.length > 0) {
           await audit(sql, { actorId: userId, actorEmail: email, action: 'identity.link', ip: meta.ip, detail });
         }
+
+        await markEmailVerified(sql, userId, identity.email);
       } else {
         // Keep the email shown in Settings current (the provider account may have changed it).
         await sql`
           update team_identities set email = ${identity.email}
           where provider = ${identity.provider} and subject = ${identity.subject} and email <> ${identity.email}`;
+        await markEmailVerified(sql, userId, identity.email);
       }
 
       await recordLoginAttempt(sql, email, meta.ip, true);
@@ -261,6 +291,54 @@ export async function completeOAuthSignIn(
       orgId: joined.orgId,
     };
   });
+}
+
+/*
+ * The provider has verified this address, so an account with the same email now has
+ * it confirmed (signup asked for that confirmation). Only when the addresses match.
+ */
+async function markEmailVerified(sql: Sql, userId: string, verifiedEmail: string) {
+  await sql`
+    update team_users set email_unverified = false
+    where id = ${userId} and email_unverified and email = ${verifiedEmail.trim().toLowerCase()}`;
+}
+
+/*
+ * An unconfirmed email signup whose address a provider has now verified for someone
+ * else's sign-in: whoever made the account never proved they own the address, so it
+ * is handed to the person who did. Its password stops working, every session ends,
+ * open reset, confirmation and invitation links stop working, and other sign-in methods
+ * and personal AI keys on it are removed; the email is then confirmed. Only for an owner whose
+ * organization has nobody else in it (decideSignIn), checked again here under lock.
+ */
+async function takeOverUnverifiedAccount(sql: Sql, userId: string, verifiedEmail: string): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    const [account] = await tx<{ id: string }[]>`
+      select u.id from team_users u
+      where u.id = ${userId} and u.email = ${verifiedEmail.trim().toLowerCase()} and u.email_unverified
+        and u.role = 'owner'
+        and not exists (select 1 from team_users other where other.org_id = u.org_id and other.id <> u.id)
+      for update`;
+
+    if (!account) {
+      return false;
+    }
+
+    await tx`
+      update team_users set password_hash = ${unusablePasswordHash()}, email_unverified = false where id = ${userId}`;
+    await tx`delete from team_sessions where user_id = ${userId}`;
+    await tx`delete from team_password_resets where user_id = ${userId} and used_at is null`;
+    await tx`delete from email_verifications where user_id = ${userId} and used_at is null`;
+    await tx`delete from team_identities where user_id = ${userId}`;
+    await tx`delete from member_ai_keys where user_id = ${userId}`;
+
+    // An open invitation would let whoever made the account back into the organization.
+    await tx`
+      delete from team_invites
+      where used_at is null and org_id = (select org_id from team_users where id = ${userId})`;
+
+    return true;
+  }) as Promise<boolean>;
 }
 
 /* ---------- Settings → Account ---------- */

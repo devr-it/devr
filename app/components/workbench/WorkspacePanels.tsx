@@ -2,12 +2,16 @@ import { useStore } from '@nanostores/react';
 import { useEffect, useState } from 'react';
 import { MemorySection } from './MemorySection';
 import { SecretsSection } from './SecretsSection';
+import { LocalDateTime } from '~/components/ui/TimeAgo';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
+import { useTeamDefaults } from '~/lib/hooks/useTeamDefaults';
 import { chatId } from '~/lib/persistence/useChatHistory';
 import { buildBriefStore, setBuildBrief } from '~/lib/stores/build-brief';
 import { libraryItems, loadLibrary, projectSelection, saveProjectSelection } from '~/lib/stores/library';
 import { STACKS } from '~/lib/team/build-brief';
 import { MAX_PROJECT_SKILLS } from '~/lib/team/library';
 import { classNames } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * The Data and Settings tabs of the project panel. Data reads the published
@@ -19,6 +23,9 @@ interface AppInfo {
   app: { slug: string; name: string } | null;
   envs: Partial<Record<'dev' | 'prod', { number: number; url: string | null }>>;
   backend: { configured: boolean };
+
+  /** May see Prod's users and data (the project owner or an admin). */
+  canManageProd?: boolean;
 }
 
 interface AdminState {
@@ -118,11 +125,14 @@ export function DataPanel() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const slug = info && info !== 'none' ? info.app?.slug : undefined;
 
+  // Prod holds real customers' data: only those who may manage Prod get its tab.
+  const showProd = Boolean(info && info !== 'none' && info.canManageProd);
+
   useEffect(() => {
     if (slug) {
       setLoadError(null);
       fetchAdminPage({ slug, env, offset, collection }).then(setState, (reason: unknown) =>
-        setLoadError(reason instanceof Error ? reason.message : 'Could not load data'),
+        setLoadError(userMessage(reason, 'Could not load data')),
       );
     }
   }, [slug, env, collection, offset]);
@@ -146,22 +156,24 @@ export function DataPanel() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-devr-elements-background-depth-1">
       <div className="flex items-center gap-2 border-b border-devr-elements-borderColor px-4 py-2.5">
-        <div className="flex rounded-full border border-devr-elements-borderColor p-0.5">
-          {(['dev', 'prod'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => {
-                setEnv(value);
-                setCollection(null);
-                setOffset(0);
-              }}
-              className={pill(env === value)}
-            >
-              {value === 'dev' ? 'Dev' : 'Prod'}
-            </button>
-          ))}
-        </div>
+        {showProd ? (
+          <div className="flex rounded-full border border-devr-elements-borderColor p-0.5">
+            {(['dev', 'prod'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => {
+                  setEnv(value);
+                  setCollection(null);
+                  setOffset(0);
+                }}
+                className={pill(env === value)}
+              >
+                {value === 'dev' ? 'Dev' : 'Prod'}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           <button
             type="button"
@@ -226,7 +238,7 @@ export function DataPanel() {
                   <td className="px-4 py-2 text-devr-elements-textSecondary">{person.email}</td>
                   <td className="px-4 py-2">{person.role}</td>
                   <td className="px-4 py-2 text-devr-elements-textSecondary">
-                    {person.lastLoginAt ? new Date(person.lastLoginAt).toLocaleString() : 'Never'}
+                    {person.lastLoginAt ? <LocalDateTime value={person.lastLoginAt} /> : 'Never'}
                   </td>
                   <td className="px-4 py-2">{person.disabled ? 'Disabled' : 'Active'}</td>
                 </tr>
@@ -281,7 +293,7 @@ function RecordsTable({
                 </td>
               ))}
               <td className="whitespace-nowrap px-4 py-2 text-devr-elements-textSecondary">
-                {new Date(item.updatedAt).toLocaleString()}
+                <LocalDateTime value={item.updatedAt} />
               </td>
             </tr>
           ))}
@@ -324,6 +336,11 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       <div className="mt-3">{children}</div>
     </section>
   );
+}
+
+/** A choice someone who may only view the project can read but not change. */
+function ReadOnlyNames({ names, none }: { names: string[]; none: string }) {
+  return <p className="text-[13px] text-devr-elements-textSecondary">{names.length > 0 ? names.join(', ') : none}</p>;
 }
 
 /** Attached skills as chips, plus search to add more; works for any number of skills. */
@@ -413,6 +430,10 @@ export function SettingsPanel() {
   const selection = useStore(projectSelection);
   const brief = useStore(buildBriefStore);
   const info = useAppInfo(project);
+  const canEdit = useCanEdit();
+
+  // Where the platform runs AI (Devr Cloud), Devr picks the model: nothing about it to show.
+  const platformPicksModel = useTeamDefaults()?.platformKeysOnly === true;
 
   useEffect(() => {
     void loadLibrary(project ?? null);
@@ -429,70 +450,98 @@ export function SettingsPanel() {
     <div className="h-full overflow-y-auto bg-devr-elements-background-depth-1">
       <Section
         title="Project memory"
-        hint="devr.md: the goal, decisions and task list. Devr reads it on every request and keeps it up to date; edit it any time."
+        hint={
+          canEdit
+            ? 'devr.md: the goal, decisions and task list. Devr reads it on every request and keeps it up to date; edit it any time.'
+            : 'devr.md: the goal, decisions and task list.'
+        }
       >
         <MemorySection />
       </Section>
 
-      <Section
-        title="Design system"
-        hint="Optional. Pick one and every screen follows it, or leave it off and describe the look you want in the chat."
-      >
-        <select
-          value={selection.designId ?? ''}
-          onChange={(event) => save({ ...selection, designId: event.target.value || null })}
-          className="w-full max-w-[420px] rounded-[10px] border border-devr-elements-borderColor bg-devr-elements-background-depth-2 px-3 py-2 text-[13.5px] text-devr-elements-textPrimary"
-        >
-          <option value="">None: I'll describe the look in the chat</option>
-          {designs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-              {item === teamDefault ? ' (recommended)' : ''}
-            </option>
-          ))}
-        </select>
-      </Section>
+      {canEdit ? null : (
+        <Section title="Design system">
+          <ReadOnlyNames
+            names={designs.filter((item) => item.id === selection.designId).map((item) => item.name)}
+            none="None chosen."
+          />
+        </Section>
+      )}
 
-      <Section
-        title="Skills"
-        hint="Always used in this project. Devr also adds matching skills to each request on its own."
-      >
-        <SkillPicker
-          skills={skills}
-          selected={selection.skillIds}
-          onChange={(skillIds) => save({ ...selection, skillIds })}
-        />
-      </Section>
+      {canEdit ? null : (
+        <Section title="Skills" hint="Always used in this project.">
+          <ReadOnlyNames
+            names={skills.filter((item) => selection.skillIds.includes(item.id)).map((item) => item.name)}
+            none="None attached."
+          />
+        </Section>
+      )}
 
-      <Section title="Stack" hint="Used for new builds in this browser.">
-        <div className="flex flex-wrap gap-1.5">
-          {STACKS.map((stack) => (
-            <button
-              key={stack.id}
-              type="button"
-              title={stack.hint}
-              onClick={() => setBuildBrief({ stack: stack.id })}
-              className={stackChip(brief.stack === stack.id)}
+      {canEdit ? (
+        <>
+          <Section
+            title="Design system"
+            hint="Optional. Pick one and every screen follows it, or leave it off and describe the look you want in the chat."
+          >
+            <select
+              value={selection.designId ?? ''}
+              onChange={(event) => save({ ...selection, designId: event.target.value || null })}
+              className="w-full max-w-[420px] rounded-[10px] border border-devr-elements-borderColor bg-devr-elements-background-depth-2 px-3 py-2 text-[13.5px] text-devr-elements-textPrimary"
             >
-              <span className={stack.icon} />
-              {stack.label}
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 text-[12.5px] text-devr-elements-textSecondary">
-          Every build is a complete, working app: real pages, working buttons and forms, realistic data, sign-in and
-          roles, and empty and error states.
-        </p>
-      </Section>
+              <option value="">None: I'll describe the look in the chat</option>
+              {designs.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item === teamDefault ? ' (recommended)' : ''}
+                </option>
+              ))}
+            </select>
+          </Section>
 
-      <Section
-        title="Model"
-        hint="Auto picks the model and how hard it thinks for each request. Change it from the Auto button under the chat box."
-      >
-        <span className="text-[13px] text-devr-elements-textSecondary">
-          Quick edits and questions use a fast model; plans and new features use a deeper one.
-        </span>
-      </Section>
+          <Section
+            title="Skills"
+            hint="Always used in this project. Devr also adds matching skills to each request on its own."
+          >
+            <SkillPicker
+              skills={skills}
+              selected={selection.skillIds}
+              onChange={(skillIds) => save({ ...selection, skillIds })}
+            />
+          </Section>
+
+          <Section title="Stack" hint="Used for new builds in this browser.">
+            <div className="flex flex-wrap gap-1.5">
+              {STACKS.map((stack) => (
+                <button
+                  key={stack.id}
+                  type="button"
+                  title={stack.hint}
+                  onClick={() => setBuildBrief({ stack: stack.id })}
+                  className={stackChip(brief.stack === stack.id)}
+                >
+                  <span className={stack.icon} />
+                  {stack.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-[12.5px] text-devr-elements-textSecondary">
+              Every build is a complete, working app: real pages, working buttons and forms, realistic data, sign-in and
+              roles, and empty and error states.
+            </p>
+          </Section>
+        </>
+      ) : null}
+
+      {platformPicksModel || !canEdit ? null : (
+        <Section
+          title="Model"
+          hint="Auto picks the model and how hard it thinks for each request. Change it from the Auto button under the chat box."
+        >
+          <span className="text-[13px] text-devr-elements-textSecondary">
+            Quick edits and questions use a fast model; plans and new features use a deeper one.
+          </span>
+        </Section>
+      )}
 
       <Section
         title="Secrets"
@@ -504,7 +553,7 @@ export function SettingsPanel() {
       <Section title="Published app">
         {!app?.app ? (
           <p className="text-[13px] text-devr-elements-textSecondary">
-            Not published yet. Use Publish at the top right.
+            Not published yet.{canEdit ? ' Use Publish at the top right.' : ''}
           </p>
         ) : (
           <div className="space-y-1.5 text-[13px]">

@@ -42,6 +42,21 @@ export async function usageProjectFor(env: TeamEnv, user: TeamUser, projectId: s
   return access === 'none' ? null : projectId;
 }
 
+/**
+ * True when the person may only view this project. The Studio hides the composer from them; this
+ * refuses a hand-made request too, so a viewer never spends the organization's AI on it.
+ * A project the server does not know yet is the person's own new one.
+ */
+export async function isViewOnly(env: TeamEnv, user: TeamUser, projectId: string | undefined): Promise<boolean> {
+  if (!projectId) {
+    return false;
+  }
+
+  return (
+    (await orFallback('check project access', env, (sql) => getProjectAccess(sql, user, projectId), 'none')) === 'view'
+  );
+}
+
 export interface MemberAiSetup {
   ownKeys: Record<string, string>;
   policy: AiKeysPolicy;

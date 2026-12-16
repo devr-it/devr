@@ -50,7 +50,7 @@ export function stripLineBreaks(value: string): string {
 }
 
 /**
- * "Devr <noreply@devr.it>" or "noreply@devr.it" into its parts; null when the
+ * "Devr <noreply@example.com>" or "noreply@example.com" into its parts; null when the
  * address part is not a valid address.
  */
 export function parseMailbox(value: string): Mailbox | null {
@@ -186,7 +186,7 @@ function randomHex(bytes: number): string {
 }
 
 export function newMessageId(fromAddress: string): string {
-  const domain = fromAddress.split('@')[1] || 'devr.it';
+  const domain = fromAddress.split('@')[1] || 'localhost';
   return `<${randomHex(16)}@${domain}>`;
 }
 

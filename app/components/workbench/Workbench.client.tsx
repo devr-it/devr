@@ -25,6 +25,7 @@ import { TOGGLE_TERMINAL_EVENT } from '~/components/team/studio-events';
 import { Slider as ViewTabs } from '~/components/ui/Slider';
 import Hint from '~/components/ui/Tooltip';
 import useMediaBelow from '~/lib/hooks';
+import { useCanRun } from '~/lib/hooks/useCanEdit';
 import { chatStore as chatLayout } from '~/lib/stores/chat';
 import { usePreviewStore as previewRegistry } from '~/lib/stores/previews';
 import { visualFileChange } from '~/lib/stores/visual-edits';
@@ -179,6 +180,9 @@ export const Workbench = memo((props: WorkbenchProps) => {
   const chatVisible = useStore(chatLayout).showChat;
   const narrow = useMediaBelow(NARROW_BELOW_PX);
   const view = useWorkbenchView();
+
+  // The terminal runs commands in the project's sandbox, which people who only view it may not.
+  const canRun = useCanRun();
   const { trail, setTrail } = useChangeTrail();
 
   useDocumentMirror();
@@ -193,11 +197,15 @@ export const Workbench = memo((props: WorkbenchProps) => {
 
   // the command palette and keyboard shortcut toggle the logs drawer from anywhere
   useEffect(() => {
+    if (!canRun) {
+      return undefined;
+    }
+
     const flip = () => bench.toggleTerminal();
     window.addEventListener(TOGGLE_TERMINAL_EVENT, flip);
 
     return () => window.removeEventListener(TOGGLE_TERMINAL_EVENT, flip);
-  }, []);
+  }, [canRun]);
 
   if (!chatStarted) {
     return null;
@@ -253,18 +261,20 @@ export const Workbench = memo((props: WorkbenchProps) => {
               </div>
               {showing === 'diff' && <ChangedFilesPopover fileHistory={trail} onSelectFile={reviewChange} />}
               <span className="ml-auto" />
-              <button
-                type="button"
-                aria-pressed={logsOpen}
-                className={cx(
-                  'inline-flex h-8 items-center gap-1.5 rounded-[9px] px-2.5 text-[12.5px] transition-colors',
-                  logsLook,
-                )}
-                onClick={() => bench.toggleTerminal()}
-              >
-                <span className="i-ph:terminal-window text-[15px]" />
-                <span className="sy-wb-label">Logs</span>
-              </button>
+              {canRun ? (
+                <button
+                  type="button"
+                  aria-pressed={logsOpen}
+                  className={cx(
+                    'inline-flex h-8 items-center gap-1.5 rounded-[9px] px-2.5 text-[12.5px] transition-colors',
+                    logsLook,
+                  )}
+                  onClick={() => bench.toggleTerminal()}
+                >
+                  <span className="i-ph:terminal-window text-[15px]" />
+                  <span className="sy-wb-label">Logs</span>
+                </button>
+              ) : null}
               <WorkbenchMenu exportChat={props.exportChat} />
               <Hint tooltip="Close panel">
                 <button
@@ -279,7 +289,7 @@ export const Workbench = memo((props: WorkbenchProps) => {
             </header>
 
             <Split.Group orientation="vertical" className="min-h-0 flex-1">
-              <Split.Panel minSize={20} defaultSize={logsOpen ? 100 - DRAWER_SHARE : '100%'}>
+              <Split.Panel minSize={20} defaultSize={logsOpen && canRun ? 100 - DRAWER_SHARE : '100%'}>
                 <div className="relative h-full overflow-hidden">
                   <SlidingView pane="code" showing={showing}>
                     <CodeView readOnly={props.isStreaming} trail={trail} />
@@ -311,8 +321,12 @@ export const Workbench = memo((props: WorkbenchProps) => {
                   )}
                 </div>
               </Split.Panel>
-              <Split.Separator />
-              <TerminalDrawer />
+              {canRun ? (
+                <>
+                  <Split.Separator />
+                  <TerminalDrawer />
+                </>
+              ) : null}
             </Split.Group>
           </div>
         </div>

@@ -1,18 +1,25 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { blankPageAlert } from './preview-model';
 import { appTest, finishAppTest, RUN_APP_TEST_EVENT } from '~/lib/stores/app-test';
+import { sandboxControls } from '~/lib/stores/sandbox';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { appTestAlert, isAppTestResult, summarizeAppTest } from '~/lib/team/app-test';
 
 /*
  * The conversation between the Studio and the app in the preview frame:
  *   - the app tester starts inside the page and reports progress and a result;
- *   - the page reports when it loaded but drew nothing, so the chat can say why.
+ *   - the page reports when it loaded but drew nothing, so the chat can say why;
+ *   - the sandbox server's own page says the preview link ran out, so a fresh one is fetched.
  * Only messages from the preview's own window are trusted.
  */
+/** A fresh link that does not help (blocked cookies) must not turn into a reload loop. */
+const LINK_REFRESH_GAP_MS = 60_000;
+
 export function usePreviewMessages(frame: RefObject<HTMLIFrameElement | null>, building: boolean) {
   const buildingNow = useRef(building);
   buildingNow.current = building;
+
+  const linkRefreshedAt = useRef(-Infinity);
 
   useEffect(() => {
     const startTest = () => {
@@ -33,7 +40,13 @@ export function usePreviewMessages(frame: RefObject<HTMLIFrameElement | null>, b
         return;
       }
 
-      const data = event.data as { type?: unknown; path?: unknown; problems?: unknown; pages?: unknown } | null;
+      const data = event.data as {
+        type?: unknown;
+        path?: unknown;
+        problems?: unknown;
+        pages?: unknown;
+        status?: unknown;
+      } | null;
 
       switch (data?.type) {
         case 'DEVR_TEST_PROGRESS': {
@@ -69,6 +82,19 @@ export function usePreviewMessages(frame: RefObject<HTMLIFrameElement | null>, b
 
           if (alert) {
             workbenchStore.actionAlert.set(alert);
+          }
+
+          break;
+        }
+        case 'DEVR_PREVIEW_STATUS': {
+          const closed = data.status === 'expired' || data.status === 'locked';
+
+          if (closed && Date.now() - linkRefreshedAt.current > LINK_REFRESH_GAP_MS) {
+            linkRefreshedAt.current = Date.now();
+            void sandboxControls
+              .get()
+              ?.refreshPreviews()
+              .catch(() => undefined);
           }
 
           break;

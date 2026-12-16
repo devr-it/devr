@@ -14,6 +14,13 @@
 #   ./install.sh --with-connections      or      docker compose --profile nango up -d
 #
 # Then paste Nango's secret key in Devr under Workspace keys → Connections.
+#
+# Optional: HTTPS for your own domain, with certificates renewed by Caddy:
+#
+#   ./install.sh --with-https            or      docker compose --profile https up -d
+#
+# STUDIO_URL and APP_HOST_URL in .env must be https:// addresses that point at this
+# server, with ports 80 and 443 open. See README.md, "Put it on a domain (HTTPS)".
 
 name: devr
 
@@ -128,6 +135,27 @@ services:
       retries: 5
       start_period: 10s
 
+  # ---- Optional: HTTPS for your domain (profile "https") ----
+
+  # Its names differ from the Caddy example in TEAM_MODE.md, so an override file that adds its own keeps working.
+  https-proxy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      STUDIO_URL: ${STUDIO_URL:-http://localhost:5173}
+      APP_HOST_URL: ${APP_HOST_URL:-http://localhost:8080}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./docker/https.Caddyfile:/etc/caddy/Caddyfile:ro
+      - https-proxy-data:/data
+    depends_on:
+      - studio
+      - apphost
+
   # ---- Optional: Nango, for connections to people's own tools (profile "nango") ----
   # Per Nango's self-hosting setup: the server (API, dashboard and connect screen),
   # its own Postgres and Redis. install.sh --with-connections fills in the secrets.
@@ -192,3 +220,4 @@ services:
 volumes:
   postgres-data:
   nango-data:
+  https-proxy-data:

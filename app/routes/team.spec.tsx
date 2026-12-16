@@ -64,9 +64,9 @@ const DATA = {
   connections: [{ id: 'github', name: 'GitHub', group: 'hosting', connected: true, href: '/workspace-keys' }],
 };
 
-function renderTeam(path = '/team') {
+function renderTeam(path = '/team', data: object = DATA) {
   const router = createMemoryRouter(
-    [{ path: '/team', element: <TeamRoute />, loader: () => DATA, action: () => ({}), hydrateFallbackElement: <p /> }],
+    [{ path: '/team', element: <TeamRoute />, loader: () => data, action: () => ({}), hydrateFallbackElement: <p /> }],
     { initialEntries: [path] },
   );
 
@@ -135,5 +135,36 @@ describe('Team page tabs', () => {
     expect(within(panel).getByText('Dan Disabled')).toBeInTheDocument();
     expect(within(panel).queryByText('Maya Member')).not.toBeInTheDocument();
     expect(within(panel).queryByText('nora@example.com')).not.toBeInTheDocument();
+  });
+});
+
+describe('Team page in Devr Cloud and in Community', () => {
+  const cloud = { ...DATA, connections: null, platformRuns: true };
+
+  it('has no Connections tab in Devr Cloud, and ?tab=connections shows Members', async () => {
+    renderTeam('/team?tab=connections', cloud);
+
+    expect(await screen.findByRole('tab', { name: /Members/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: /Connections/ })).toBeNull();
+    expect(screen.queryByText(/The AI, hosting and tools your workspace is connected to/)).toBeNull();
+  });
+
+  it('shows no keys, hosting or AI payment on the Organization tab in Devr Cloud', async () => {
+    renderTeam('/team?tab=organization', cloud);
+
+    const panel = await screen.findByRole('tabpanel');
+    expect(await within(panel).findByRole('heading', { name: 'Hand over ownership' })).toBeInTheDocument();
+    expect(within(panel).queryByText('Workspace keys')).toBeNull();
+    expect(within(panel).queryByText('Where your apps go')).toBeNull();
+    expect(panel.textContent).not.toMatch(/AI is paid|keys/i);
+  });
+
+  it('keeps the Connections tab and the workspace links in Community', async () => {
+    renderTeam('/team?tab=connections');
+
+    expect(await screen.findByRole('tab', { name: /Connections/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /Organization/ }));
+    expect(await screen.findByText('Workspace keys')).toBeInTheDocument();
+    expect(screen.getByText('Where your apps go')).toBeInTheDocument();
   });
 });

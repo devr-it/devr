@@ -1,9 +1,10 @@
-import { budgetReachedError, keyPolicyError, pickedModelError, spendingBlock } from './spend-guard';
+import { budgetReachedError, viewOnlyError, keyPolicyError, pickedModelError, spendingBlock } from './spend-guard';
 import {
   loadMemberAiSetup,
   loadSpendState,
   NO_SPEND,
   saveUsage,
+  isViewOnly,
   usageProjectFor,
   type MemberAiSetup,
   type SpendState,
@@ -38,6 +39,9 @@ export interface RequestKeys {
 
   /** Cookie keys, overridden by the person's own keys. */
   apiKeys: Record<string, string>;
+
+  /** Every call runs on the platform's keys, and the platform picks the model (Auto) whatever the client sent. */
+  platformOnly: boolean;
 }
 
 /** The keys a request runs on, the 402 the key policy answers with, or the edition's 503 for a server not set up yet. */
@@ -80,7 +84,7 @@ export async function resolveRequestKeys(options: {
   const ownKeys = keyUse.useOwnKeys ? memberAi.ownKeys : {};
   const apiKeys = platformOnly ? {} : { ...getApiKeysFromCookie(options.cookieHeader), ...ownKeys };
 
-  return { memberAi, keyUse, ownKeys, apiKeys };
+  return { memberAi, keyUse, ownKeys, apiKeys, platformOnly };
 }
 
 export interface SpendCheck {
@@ -261,6 +265,10 @@ export async function prepareSideCall(options: {
   projectId?: string;
 }): Promise<SideCall | ApiError> {
   const { teamEnv, teamUser, env } = options;
+
+  if (teamUser && (await isViewOnly(teamEnv, teamUser, options.projectId))) {
+    return viewOnlyError();
+  }
 
   const keys = await resolveRequestKeys({ teamEnv, teamUser, env, cookieHeader: options.cookieHeader });
 

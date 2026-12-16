@@ -13,9 +13,6 @@ export interface ConnectionTile {
   name: string;
   group: ConnectionGroup;
   connected: boolean;
-
-  /** Devr can't connect to it yet. */
-  soon?: boolean;
   href: string;
 }
 
@@ -45,6 +42,11 @@ export function connectionOverview(
   }
 
   for (const connection of CONNECTIONS) {
+    // Devr can't connect to it yet, so there is nothing to show.
+    if (connection.comingSoon) {
+      continue;
+    }
+
     const connected = Boolean(hostingStatuses.find((status) => status.id === connection.id)?.connected);
     const existing = tiles.get(connection.id);
 
@@ -52,14 +54,11 @@ export function connectionOverview(
       id: connection.id,
       name: connection.label,
       group: 'hosting',
-      connected: !connection.comingSoon && (connected || Boolean(existing?.connected)),
-      soon: connection.comingSoon || undefined,
+      connected: connected || Boolean(existing?.connected),
       href: '/settings/hosting',
     });
   }
 
-  // Connected first, then the ones you can connect now, then the ones coming soon.
-  const rank = (tile: ConnectionTile) => (tile.connected ? 0 : tile.soon ? 2 : 1);
-
-  return [...tiles.values()].sort((a, b) => rank(a) - rank(b));
+  // Connected first.
+  return [...tiles.values()].sort((a, b) => Number(b.connected) - Number(a.connected));
 }

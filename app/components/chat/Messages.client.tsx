@@ -8,6 +8,7 @@ import type { ReplyWiring } from './reply-props';
 import { useArchivedTranscript, useDataCheckpoints, useForkChat, type ParsedMessage } from './transcript-hooks';
 import { rewindSearch, rowKeys } from './transcript-model';
 import { AUTO_CONTINUE_FLAG } from '~/lib/common/agentLoop';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { chatId } from '~/lib/persistence';
 import { getMessageText, hasMessageFlag } from '~/lib/persistence/messageMigration';
 import { numberCheckpoints } from '~/lib/team/checkpoints';
@@ -63,6 +64,7 @@ const Transcript = forwardRef<HTMLDivElement, MessagesProps>((props, ref) => {
   const { search } = useLocation();
   const project = useStore(chatId);
   const fork = useForkChat();
+  const canEdit = useCanEdit();
 
   const archive = useArchivedTranscript(props.archivedMessages);
   const rows = useMemo(() => archive.concat(live), [archive, live]);
@@ -100,7 +102,7 @@ const Transcript = forwardRef<HTMLDivElement, MessagesProps>((props, ref) => {
           isLast={newest}
           checkpoint={arriving ? undefined : checkpoints.get(row.id)}
           checkpointData={keptData.get(row.id)}
-          onRewind={rewind}
+          onRewind={canEdit ? rewind : undefined}
           onFork={fork}
           addToolResult={at < archive.length ? ignoreToolAnswer : props.addToolResult}
         />

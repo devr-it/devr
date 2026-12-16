@@ -7,6 +7,7 @@ import { CodeExportStatus, StackLine } from './StackParts';
 import { BuildFailedError, buildForPublish } from './build.client';
 import { backendSync, useBackendSync, useManifestSync } from './useBackendSync';
 import { infraRequest, useInfra } from './useInfra';
+import { useCanEdit } from '~/lib/hooks/useCanEdit';
 import { chatId, description } from '~/lib/persistence/useChatHistory';
 import { streamingState } from '~/lib/stores/streaming';
 import { workbenchStore as workbench } from '~/lib/stores/workbench';
@@ -64,12 +65,14 @@ const DEEP_REVIEW_PROMPT = [
 
 function SecurityPanel({
   report,
+  canEdit,
   isAdmin,
   override,
   setOverride,
   close,
 }: {
   report: SecurityReport;
+  canEdit: boolean;
   isAdmin: boolean;
   override: boolean;
   setOverride: (value: boolean) => void;
@@ -139,30 +142,32 @@ function SecurityPanel({
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {report.findings.length > 0 ? (
+          {canEdit ? (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {report.findings.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sendToStudio(fixPrompt(report));
+                    close();
+                  }}
+                  className="rounded-full bg-accent-500 px-3 py-1 text-[11.5px] font-medium text-onaccent hover:bg-accent-600"
+                >
+                  Ask Devr to fix
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
-                  sendToStudio(fixPrompt(report));
+                  sendToStudio(DEEP_REVIEW_PROMPT);
                   close();
                 }}
-                className="rounded-full bg-accent-500 px-3 py-1 text-[11.5px] font-medium text-onaccent hover:bg-accent-600"
+                className="rounded-full border border-devr-elements-borderColor bg-transparent px-3 py-1 text-[11.5px] text-devr-elements-textPrimary hover:bg-devr-elements-background-depth-3"
               >
-                Ask Devr to fix
+                Deep review with AI
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                sendToStudio(DEEP_REVIEW_PROMPT);
-                close();
-              }}
-              className="rounded-full border border-devr-elements-borderColor bg-transparent px-3 py-1 text-[11.5px] text-devr-elements-textPrimary hover:bg-devr-elements-background-depth-3"
-            >
-              Deep review with AI
-            </button>
-          </div>
+            </div>
+          ) : null}
           {blocked && isAdmin ? (
             <label className="flex items-center gap-2 pt-1 text-[11.5px] text-red-700 dark:text-red-300">
               <input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} />
@@ -280,13 +285,16 @@ export function PublishButton() {
   const [showHistory, setShowHistory] = useState(false);
   const [override, setOverride] = useState(false);
   const [showShared, setShowShared] = useState(false);
+  const canEdit = useCanEdit();
   const infra = useInfra(projectId, open);
-  const ownHosting = publishMode(infra.view) === 'own';
+
+  // Where to publish is an editor's choice; someone who may only view sees the hosting once it exists.
+  const ownHosting = publishMode(infra.view) === 'own' && (canEdit || Boolean(infra.view?.infra));
   const hosting = infra.view?.hosting ?? null;
   const blocked = Boolean(hosting?.issues.some((issue) => issue.level === 'error'));
 
   // Ask mode: nothing publishes until the recommendation (or another option) is accepted.
-  const asking = hosting ? publishPanelState(hosting) === 'ask' : false;
+  const asking = hosting && canEdit ? publishPanelState(hosting) === 'ask' : false;
   const codeToGithub = hosting?.stack.code === 'github' && !ownHosting;
 
   const refresh = useCallback(async () => {
@@ -319,9 +327,14 @@ export function PublishButton() {
     }
   }, [open, refresh]);
 
-  if (!projectId) {
+  // Someone who may only view sees where the app is published; until it is, there is nothing here for them.
+  const published = Boolean(state?.envs.dev || state?.envs.prod || infra.view?.infra);
+
+  if (!projectId || (!canEdit && !published)) {
     return null;
   }
+
+  const title = canEdit ? 'Publish' : 'Published app';
 
   const run = async (label: string, task: () => Promise<AppState>) => {
     setBusy(label);
@@ -377,7 +390,7 @@ export function PublishButton() {
           className="relative inline-flex items-center gap-1.5 h-8 rounded-full bg-accent-500 px-3.5 text-[13px] font-medium text-onaccent shadow-[0_1px_2px_rgba(0,0,0,0.12)] hover:bg-accent-600 transition-colors"
         >
           <span className="i-ph:globe-hemisphere-west text-base" />
-          Publish
+          {title}
           {prod || infra.view?.infra?.status === 'live' ? (
             <span
               title="Live"
@@ -393,12 +406,12 @@ export function PublishButton() {
           className="z-max w-[380px] rounded-[18px] border border-devr-elements-borderColor bg-devr-elements-background-depth-1 p-4 shadow-[var(--studio-shadow-lg)]"
         >
           <div className="mb-1 flex items-center justify-between">
-            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-devr-elements-textPrimary">Publish</h3>
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-devr-elements-textPrimary">{title}</h3>
             {state?.app ? (
               <span className="text-[11.5px] text-devr-elements-textTertiary">/{state.app.slug}</span>
             ) : null}
           </div>
-          {hosting && infra.view ? (
+          {canEdit && hosting && infra.view ? (
             <StackLine
               projectId={projectId}
               hosting={hosting}
@@ -430,12 +443,14 @@ export function PublishButton() {
 
           {asking || (ownHosting && !showShared) ? null : (
             <div className={ownHosting ? 'mt-2' : undefined}>
-              <p className="mb-2 text-[12.5px] text-devr-elements-textSecondary">
-                Publish to Dev to test with a shareable link. Promote to Prod ships that exact release to customers;
-                Prod’s data is backed up first.
-              </p>
+              {canEdit ? (
+                <p className="mb-2 text-[12.5px] text-devr-elements-textSecondary">
+                  Publish to Dev to test with a shareable link. Promote to Prod ships that exact release to customers;
+                  Prod’s data is backed up first.
+                </p>
+              ) : null}
 
-              {state && !state.hostConfigured ? (
+              {canEdit && state && !state.hostConfigured ? (
                 <p className="mb-2 rounded-[10px] bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
                   The app host address (APP_HOST_DOMAIN or APP_HOST_URL) is not set yet, so links can't be shown.
                   Releases still save.
@@ -492,6 +507,7 @@ export function PublishButton() {
                 <SecurityPanel
                   key={dev.releaseId}
                   report={state.devSecurity}
+                  canEdit={canEdit}
                   isAdmin={state.isAdmin}
                   override={override}
                   setOverride={setOverride}
@@ -528,47 +544,49 @@ export function PublishButton() {
                 </div>
               ) : null}
 
-              <div className="mt-3 flex gap-2 items-center">
-                <button
-                  type="button"
-                  disabled={Boolean(busy) || replying || (blocked && !ownHosting)}
-                  onClick={() => void publish()}
-                  title={
-                    replying
-                      ? 'Wait for the current reply to finish'
-                      : blocked && !ownHosting
-                        ? 'Fix the problem shown above first'
-                        : undefined
-                  }
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 h-9 rounded-[10px] bg-accent-500 px-3 text-[13px] font-medium text-onaccent hover:bg-accent-600 disabled:opacity-60"
-                >
-                  {busy ? (
-                    <span className="i-svg-spinners:90-ring-with-bg text-sm" />
-                  ) : (
-                    <span className="i-ph:rocket-launch" />
-                  )}
-                  {busy ?? (dev ? 'Publish new Dev release' : 'Publish to Dev')}
-                </button>
-                {state?.canManageProd && prodIsBehind ? (
+              {canEdit ? (
+                <div className="mt-3 flex gap-2 items-center">
                   <button
                     type="button"
-                    disabled={Boolean(busy) || securityBlocked}
-                    title={securityBlocked ? 'Fix the critical security problems first' : undefined}
-                    onClick={() =>
-                      void run('Promoting…', async () => {
-                        const next = await call({ op: 'promote', project: projectId, overrideSecurity: override });
-                        setOverride(false);
-
-                        return next;
-                      })
+                    disabled={Boolean(busy) || replying || (blocked && !ownHosting)}
+                    onClick={() => void publish()}
+                    title={
+                      replying
+                        ? 'Wait for the current reply to finish'
+                        : blocked && !ownHosting
+                          ? 'Fix the problem shown above first'
+                          : undefined
                     }
-                    className="inline-flex items-center justify-center gap-1.5 h-9 rounded-[10px] border border-green-600/40 bg-green-500/10 px-3 text-[13px] font-medium text-green-700 hover:bg-green-500/20 dark:text-green-400 disabled:opacity-60"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 h-9 rounded-[10px] bg-accent-500 px-3 text-[13px] font-medium text-onaccent hover:bg-accent-600 disabled:opacity-60"
                   >
-                    <span className="i-ph:arrow-fat-line-up" />
-                    Promote #{dev!.number}
+                    {busy ? (
+                      <span className="i-svg-spinners:90-ring-with-bg text-sm" />
+                    ) : (
+                      <span className="i-ph:rocket-launch" />
+                    )}
+                    {busy ?? (dev ? 'Publish new Dev release' : 'Publish to Dev')}
                   </button>
-                ) : null}
-              </div>
+                  {state?.canManageProd && prodIsBehind ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(busy) || securityBlocked}
+                      title={securityBlocked ? 'Fix the critical security problems first' : undefined}
+                      onClick={() =>
+                        void run('Promoting…', async () => {
+                          const next = await call({ op: 'promote', project: projectId, overrideSecurity: override });
+                          setOverride(false);
+
+                          return next;
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 h-9 rounded-[10px] border border-green-600/40 bg-green-500/10 px-3 text-[13px] font-medium text-green-700 hover:bg-green-500/20 dark:text-green-400 disabled:opacity-60"
+                    >
+                      <span className="i-ph:arrow-fat-line-up" />
+                      Promote #{dev!.number}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {state && state.releases.length > 0 ? (
                 <div className="mt-3">
@@ -601,7 +619,7 @@ export function PublishButton() {
                             </span>
                             {onDev ? <span className="text-[10.5px] font-semibold text-accent-600">DEV</span> : null}
                             {onProd ? <span className="text-[10.5px] font-semibold text-green-600">PROD</span> : null}
-                            {!onDev ? (
+                            {!onDev && canEdit ? (
                               <button
                                 type="button"
                                 disabled={Boolean(busy)}

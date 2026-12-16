@@ -3,7 +3,8 @@
 Thanks for helping. Devr is built for people who don't write code, so the bar for every change is: does it make the
 path from "describe an app" to "it's live" shorter, clearer or more reliable for them?
 
-Good places to start: issues labelled `good first issue`, the [roadmap](docs/ROADMAP.md), and docs that are out of date.
+Good places to start: issues labelled `good first issue`, ideas in
+[Discussions](https://github.com/devr-it/devr/discussions), and docs that are out of date.
 For anything larger than a small fix, open an issue first so we can agree on the approach before you spend the time.
 
 ## Dev setup (about 10 minutes)
@@ -98,9 +99,17 @@ A new provider is accepted when it has:
    request handlers, so they survive restarts.
 5. **Setup that a non-engineer can follow.** Where to get the key, which scopes to tick, a **Test** button with a plain
    result, and a line in [TEAM_MODE.md](TEAM_MODE.md).
-6. **A named owner.** Add yourself (GitHub handle) to the provider's section in [docs/ROADMAP.md](docs/ROADMAP.md). The
-   owner answers issues for that provider. New providers start as **experimental** (Tier 2/3); a provider with no owner
+6. **A named owner.** Add yourself (GitHub handle) to the "Provider owners" table below. The
+   owner answers issues for that provider. New providers start as **experimental**; a provider with no owner
    for two releases is hidden behind the experimental flag again.
+
+### Provider owners
+
+| Provider        | Support      | Owner     |
+| --------------- | ------------ | --------- |
+| Devr app host   | Supported    | core team |
+| Railway         | Supported    | core team |
+| GitHub (code)   | Supported    | core team |
 
 ## Reporting bugs and asking for features
 

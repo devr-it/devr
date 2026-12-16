@@ -1,7 +1,10 @@
+import { githubCodeConnect } from '@devr/cloud/github-code';
 import { useId, useState } from 'react';
 import { inputClass, primaryButton } from '~/components/settings/ui';
 import { connectGitHub, type GitHubConnection } from '~/lib/github/connection';
+import { useTeamDefaults } from '~/lib/hooks/useTeamDefaults';
 import { classNames } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 export const NEW_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Devr';
 
@@ -18,6 +21,14 @@ export function GitHubTokenForm({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  /*
+   * Devr Cloud: GitHub's own "Connect" (repo access asked for then), never a token to paste.
+   * (platformKeysOnly: this server runs as Devr Cloud.)
+   */
+  if (useTeamDefaults()?.platformKeysOnly === true && githubCodeConnect) {
+    return <githubCodeConnect.Connect submitLabel={submitLabel} />;
+  }
+
   return (
     <form
       noValidate
@@ -31,7 +42,7 @@ export function GitHubTokenForm({
           setToken('');
           onConnected?.(connection);
         } catch (failure) {
-          setError(failure instanceof Error ? failure.message : 'GitHub did not accept this token.');
+          setError(userMessage(failure, 'GitHub did not accept this token.', 'GitHub'));
         } finally {
           setBusy(false);
         }

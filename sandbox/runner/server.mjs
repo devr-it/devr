@@ -1,11 +1,24 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
+import { sendPage, wantsPage } from './pages.mjs';
 import { AGENT_PORT, checkId, RunnerError } from './sandboxes.mjs';
 
 const PREVIEW_PARAM = '__devr_preview';
 const PREVIEW_TTL_SECONDS = 12 * 60 * 60;
 const OPEN_PATH = '/__devr/open';
+
+/** How long a page waits for its sandbox before "Starting your app…" is shown instead. */
+const PAGE_WAIT_MS = 1500;
+
+/*
+ * Agent calls that only make sense while the sandbox runs (its event feed, its commands, its
+ * ports). They never start one: a tab left open would otherwise wake a paused sandbox forever.
+ */
+const NEEDS_RUNNING = /^\/agent\/(events|ports|exec|exec\/[^/]+(\/(stream|input|kill))?)$/;
+
+/** Keepalives (a WebSocket ping, Vite's and Next.js's live reload heartbeats) are smaller than this. */
+const KEEPALIVE_BYTES = 125;
 
 function same(a, b) {
   const x = Buffer.from(String(a));
@@ -61,6 +74,8 @@ function cookieValue(header, name) {
   return null;
 }
 
+const after = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+
 const sendJson = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -100,16 +115,25 @@ export function appHost(req, port) {
   };
 }
 
-/** Forwards a request to `host:port`, streaming both ways (server-sent events included). */
-function forward(req, res, { host, port, path, headers }) {
+/**
+ * Forwards a request to `host:port`, streaming both ways (server-sent events included).
+ * `onAnswer(answer)` sees the response as it starts; `onFailure()` answers when nothing did.
+ */
+function forward(req, res, { host, port, path, headers, onAnswer, onFailure }) {
   const upstream = http.request({ host, port, method: req.method, path, headers }, (answer) => {
+    onAnswer?.(answer);
     res.writeHead(answer.statusCode ?? 502, answer.headers);
     answer.pipe(res);
+
+    // Cut short (the sandbox stopped, the app crashed): `pipe` would leave the viewer waiting
+    // forever on a stream nobody writes to. Closing it tells them to look again.
+    answer.on('error', () => undefined);
+    answer.on('close', () => !answer.complete && res.destroy());
   });
 
   upstream.on('error', () => {
     if (!res.headersSent) {
-      sendJson(res, 502, { error: 'The sandbox did not answer.', code: 'unreachable' });
+      onFailure();
     } else {
       res.end();
     }
@@ -118,6 +142,36 @@ function forward(req, res, { host, port, path, headers }) {
   // Stop the upstream only if the person went away before the answer finished.
   res.on('close', () => !res.writableFinished && upstream.destroy());
   req.pipe(upstream);
+}
+
+const isEventStream = (answer) => String(answer.headers['content-type'] ?? '').startsWith('text/event-stream');
+
+/** The app's own cookies: the preview cookie is the runner's and never reaches the app. */
+function appCookies(req, ours) {
+  return String(req.headers.cookie ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith(`${ours}=`))
+    .join('; ');
+}
+
+/**
+ * Next.js refuses its own live reload (and, in newer versions, its /_next/ files) to pages of
+ * another host than `localhost` unless the project lists it. For those paths only, the preview's
+ * own address is presented as the local one; any other origin is passed on as it is.
+ */
+export function appOrigin(req, port) {
+  const { origin, host } = req.headers;
+
+  if (!origin || !String(req.url ?? '').startsWith('/_next/')) {
+    return origin;
+  }
+
+  try {
+    return new URL(origin).host === host ? `http://localhost:${port}` : origin;
+  } catch {
+    return origin;
+  }
 }
 
 const HOP = ['connection', 'keep-alive', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
@@ -136,8 +190,9 @@ function cleanHeaders(headers, drop = []) {
  * The runner's HTTP side.
  *   Studio API (Authorization: Bearer <secret>):
  *     POST /sandboxes/:id/start, GET /sandboxes/:id, POST /sandboxes/:id/stop, DELETE /sandboxes/:id
+ *     POST /sandboxes/:id/touch         → still in use (while a tab is visible); never starts it
  *     POST /sandboxes/:id/preview-link  → a link that opens the preview in a browser
- *     ANY  /sandboxes/:id/agent/...     → the sandbox agent (woken on demand)
+ *     ANY  /sandboxes/:id/agent/...     → the sandbox agent (woken on demand, except NEEDS_RUNNING)
  *   Previews: Host <id>--preview.<previewDomain>, after a preview link set its cookie.
  */
 export function createRunnerServer({
@@ -148,6 +203,7 @@ export function createRunnerServer({
   previewScheme = 'https',
   previewPort = '',
   fetchImpl = fetch,
+  agentPort = AGENT_PORT,
 }) {
   if (!secret || secret.length < 32) {
     throw new Error('The runner secret must be at least 32 characters.');
@@ -159,6 +215,7 @@ export function createRunnerServer({
   async function firstPort(id) {
     const response = await fetchImpl(`${await sandboxes.agentUrl(id)}/ports`, {
       headers: { Authorization: `Bearer ${sandboxes.agentToken(id)}` },
+      signal: AbortSignal.timeout(5000),
     });
     const { ports = [] } = response.ok ? await response.json() : {};
 
@@ -171,7 +228,7 @@ export function createRunnerServer({
 
     if (given) {
       if (!checkPreviewToken(secret, target.id, given)) {
-        return sendJson(res, 403, { error: 'This preview link has expired.', code: 'preview_expired' });
+        throw new RunnerError(403, 'preview_expired', 'This preview link has expired.');
       }
 
       url.searchParams.delete(PREVIEW_PARAM);
@@ -198,34 +255,70 @@ export function createRunnerServer({
     }
 
     if (!checkPreviewToken(secret, target.id, cookieValue(req.headers.cookie, cookieName(req)))) {
-      return sendJson(res, 403, { error: 'Open this preview from Devr.', code: 'preview_locked' });
+      throw new RunnerError(403, 'preview_locked', 'Open this preview from Devr.');
     }
 
-    await sandboxes.ensure(target.id);
-    sandboxes.touch(target.id);
+    if (!sandboxes.warm(target.id)) {
+      const up = sandboxes.ready(target.id).then(() => true);
+
+      // A person sees "Starting your app…" rather than an empty page while the sandbox wakes.
+      if (wantsPage(req) && !(await Promise.race([up, after(PAGE_WAIT_MS, false)]))) {
+        up.catch(() => undefined);
+
+        return sendPage(req, res, 503, 'starting');
+      }
+
+      await up;
+    }
 
     const port = target.port ?? (await firstPort(target.id));
+    const notRunning = sandboxes.justStarted(target.id) ? 'starting' : undefined;
 
     if (!port) {
-      return sendJson(res, 503, { error: 'The app is not running yet.', code: 'no_port' });
+      return refuse(req, res, 503, 'no_port', 'The app is not running yet.', notRunning);
     }
 
-    // The preview cookie is the runner's; the app never sees it.
     const headers = cleanHeaders(req.headers);
-    const others = String(req.headers.cookie ?? '')
-      .split(';')
-      .map((part) => part.trim())
-      .filter((part) => part && !part.startsWith(`${cookieName(req)}=`));
+    const cookies = appCookies(req, cookieName(req));
 
-    if (others.length) {
-      headers.cookie = others.join('; ');
+    if (cookies) {
+      headers.cookie = cookies;
     } else {
       delete headers.cookie;
     }
 
+    if (headers.origin) {
+      headers.origin = appOrigin(req, port);
+    }
+
     Object.assign(headers, appHost(req, port));
 
-    return forward(req, res, { host: await sandboxes.host(target.id), port, path: req.url, headers });
+    return forward(req, res, {
+      host: await sandboxes.host(target.id),
+      port,
+      path: req.url,
+      headers,
+      onAnswer: (answer) => {
+        sandboxes.touch(target.id);
+
+        // An app's live feed may sit in a forgotten tab; what it carries counts, not its being open.
+        const passive = isEventStream(answer);
+        res.on('close', sandboxes.hold(target.id, { passive }));
+
+        if (passive) {
+          answer.on('data', (chunk) => chunk.length > KEEPALIVE_BYTES && sandboxes.touch(target.id));
+        }
+      },
+      onFailure: () => {
+        sandboxes.doubt(target.id);
+        refuse(req, res, 502, 'unreachable', 'The sandbox did not answer.', notRunning);
+      },
+    });
+  }
+
+  /** An error for a preview: a page for a person, JSON for the app's own requests. */
+  function refuse(req, res, status, code, message, page = code) {
+    return wantsPage(req) ? sendPage(req, res, status, page) : sendJson(res, status, { error: message, code });
   }
 
   async function api(req, res, url) {
@@ -245,7 +338,21 @@ export function createRunnerServer({
     const rest = match[2] ?? '';
 
     if (rest === '/start' && req.method === 'POST') {
-      return sendJson(res, 200, await sandboxes.ensure(id, await readJson(req)));
+      const started = await sandboxes.ensure(id, await readJson(req));
+      sandboxes.touch(id);
+
+      return sendJson(res, 200, started);
+    }
+
+    // The Studio, while someone looks at the project: keeps it running, never starts it.
+    if (rest === '/touch' && req.method === 'POST') {
+      const awake = await sandboxes.awake(id);
+
+      if (awake) {
+        sandboxes.touch(id);
+      }
+
+      return sendJson(res, 200, { id, status: awake ? 'running' : 'stopped' });
     }
 
     if (rest === '' && req.method === 'GET') {
@@ -280,12 +387,37 @@ export function createRunnerServer({
     }
 
     if (rest.startsWith('/agent/')) {
-      await sandboxes.ensure(id);
-      sandboxes.touch(id);
+      const needsRunning = NEEDS_RUNNING.test(rest) && !(rest === '/agent/exec' && req.method === 'POST');
+
+      if (!needsRunning) {
+        await sandboxes.ready(id);
+      } else if (!(await sandboxes.awake(id))) {
+        throw new RunnerError(409, 'stopped', 'The sandbox is paused.');
+      }
+
+      // `passive`: the Studio says this stream may be left open in a hidden tab (it sends /touch
+      // while the tab is visible). Without it, an open stream means someone is there.
+      const passive = url.searchParams.get('passive') === '1';
+
+      if (!passive) {
+        sandboxes.touch(id);
+      }
 
       return forward(req, res, {
+        onAnswer: (answer) => {
+          res.on('close', sandboxes.hold(id, { passive }));
+
+          if (passive) {
+            // The agent's own pings start with a colon; anything else is something happening.
+            answer.on('data', (chunk) => chunk[0] !== 0x3a && sandboxes.touch(id));
+          }
+        },
+        onFailure: () => {
+          sandboxes.doubt(id);
+          sendJson(res, 502, { error: 'The sandbox did not answer.', code: 'unreachable' });
+        },
         host: await sandboxes.host(id),
-        port: AGENT_PORT,
+        port: agentPort,
         path: `${rest.slice('/agent'.length)}${url.search}`,
         headers: {
           ...cleanHeaders(req.headers, ['authorization', 'cookie', 'host']),
@@ -298,10 +430,13 @@ export function createRunnerServer({
   }
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://runner');
+    const target = parsePreviewHost(req.headers.host, previewDomain);
+
+    const fail = (status, code, message) =>
+      target ? refuse(req, res, status, code, message) : sendJson(res, status, { error: message, code });
 
     try {
-      const target = parsePreviewHost(req.headers.host, previewDomain);
+      const url = new URL(req.url ?? '/', 'http://runner');
 
       if (target) {
         return await preview(req, res, target);
@@ -318,12 +453,12 @@ export function createRunnerServer({
       }
 
       if (error instanceof RunnerError) {
-        return sendJson(res, error.status, { error: error.message, code: error.code });
+        return fail(error.status, error.code, error.message);
       }
 
       console.error('[sandbox-runner]', error?.message ?? error);
 
-      return sendJson(res, 500, { error: 'The sandbox runner could not do that.', code: 'internal' });
+      return fail(500, 'internal', 'The sandbox runner could not do that.');
     }
   });
 
@@ -340,7 +475,18 @@ export function createRunnerServer({
         return refuse(403);
       }
 
+      // The person may have left while a paused sandbox wakes.
+      let gone = false;
+      socket.on('close', () => (gone = true));
+      socket.on('error', () => socket.destroy());
+
+      await sandboxes.ready(target.id);
+
       const port = target.port ?? (await firstPort(target.id));
+
+      if (gone) {
+        return undefined;
+      }
 
       if (!port) {
         return refuse(503);
@@ -348,10 +494,21 @@ export function createRunnerServer({
 
       sandboxes.touch(target.id);
 
+      // Kept open by a forgotten tab, a socket alone is not use; what passes through it is.
+      const release = sandboxes.hold(target.id, { passive: true });
+      const used = (chunk) => chunk.length > KEEPALIVE_BYTES && sandboxes.touch(target.id);
+      socket.on('close', release);
+
       const upstream = net.connect(port, await sandboxes.host(target.id), () => {
         const lines = [`${req.method} ${req.url} HTTP/1.1`];
 
-        const replaced = appHost(req, port);
+        const cookies = appCookies(req, cookieName(req));
+        const origin = appOrigin(req, port);
+        const replaced = {
+          ...appHost(req, port),
+          ...(cookies ? { cookie: cookies } : {}),
+          ...(origin ? { origin } : {}),
+        };
 
         for (let index = 0; index < req.rawHeaders.length; index += 2) {
           const name = req.rawHeaders[index].toLowerCase();
@@ -367,15 +524,22 @@ export function createRunnerServer({
 
         upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
         upstream.write(head);
+        upstream.on('data', used);
+        socket.on('data', used);
         upstream.pipe(socket);
         socket.pipe(upstream);
       });
 
-      upstream.on('error', () => socket.destroy());
-      socket.on('error', () => upstream.destroy());
-    } catch {
-      refuse(500);
+      upstream.on('error', () => {
+        sandboxes.doubt(target.id);
+        socket.destroy();
+      });
+      socket.on('close', () => upstream.destroy());
+    } catch (error) {
+      refuse(error instanceof RunnerError ? error.status : 500);
     }
+
+    return undefined;
   });
 
   return server;

@@ -1,7 +1,7 @@
 import { isbot } from 'isbot';
 import { renderToReadableStream } from 'react-dom/server';
 import { ServerRouter, type EntryContext as RouterEntry, type RouterContextProvider } from 'react-router';
-import { sandboxConfig } from '~/lib/.server/sandbox/client';
+import { pageNeedsIsolation } from '~/lib/.server/project-runtime-choice';
 import { getTeamEnv } from '~/lib/.server/team/sql';
 
 /*
@@ -10,20 +10,15 @@ import { getTeamEnv } from '~/lib/.server/team/sql';
  */
 
 /*
- * Projects run in Devr Sandboxes when a sandbox runner is set up; the page then needs no
+ * Projects run in Devr Sandboxes when the server uses them; the page then needs no
  * cross-origin isolation, and must not have it, so previews from the preview domain load.
- * Without one, the in-page runtime needs an isolated document (`credentialless`, so the
- * preview frame's third-party resources still load).
+ * Otherwise the in-page runtime needs an isolated document (`credentialless`, so the
+ * preview frame's third-party resources still load). project-runtime-choice.ts decides.
  */
 const ISOLATION_HEADERS = {
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
-
-function needsIsolation(loadContext: Readonly<RouterContextProvider>): boolean {
-  const env = getTeamEnv(loadContext) as Record<string, string | undefined>;
-  return !sandboxConfig(env);
-}
 
 export default async function handleRequest(
   request: Request,
@@ -50,7 +45,7 @@ export default async function handleRequest(
 
   headers.set('content-type', 'text/html');
 
-  if (needsIsolation(loadContext)) {
+  if (pageNeedsIsolation(getTeamEnv(loadContext), new URL(request.url).pathname)) {
     for (const [name, value] of Object.entries(ISOLATION_HEADERS)) {
       headers.set(name, value);
     }

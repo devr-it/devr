@@ -35,7 +35,11 @@ export async function loader({ context }: LoaderFunctionArgs) {
     throw redirect('/team');
   }
 
-  // Devr Cloud: AI runs on the platform's keys, so the AI section is hidden (other keys stay).
+  // Devr Cloud runs AI, hosting, email and connections on the platform's accounts: nothing to set here.
+  if (platformAiOnly(env as Record<string, unknown>)) {
+    throw redirect('/team');
+  }
+
   return { keys: await listWorkspaceKeys(env), canSave: hasSecretKey(env), aiIncluded: platformAiOnly(env) };
 }
 

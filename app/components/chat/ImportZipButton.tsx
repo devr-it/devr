@@ -5,6 +5,7 @@ import { ZIP_AUTORUN_KEY, skippedBinaryMessage, zipChatTitle, zipFollowUpPrompt 
 import { Button as ActionButton } from '~/components/ui/Button';
 import { classNames as cx } from '~/utils/classNames';
 import { eventLogger } from '~/utils/logger';
+import { userMessage } from '~/utils/userMessage';
 
 type ImportZipButtonProps = {
   className?: string;
@@ -66,7 +67,7 @@ export function ImportZipButton({ className, importChat }: ImportZipButtonProps)
       notify.success('ZIP imported successfully');
     } catch (failure) {
       eventLogger.error('Failed to import ZIP', failure, { zipName });
-      notify.error(failure instanceof Error ? failure.message : 'Failed to import ZIP');
+      notify.error(userMessage(failure, 'Failed to import ZIP'));
     } finally {
       notify.dismiss(progress);
       setImporting(false);

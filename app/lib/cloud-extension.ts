@@ -71,10 +71,4 @@ export interface CloudExtension {
   systemReasons: Readonly<Record<string, string>>;
   tenantTables: readonly { readonly name: string; readonly key: 'org_id'; readonly what: string }[];
   globalTables: readonly { readonly name: string; readonly what: string; readonly readable?: true }[];
-
-  /** Wording for screens that read differently when AI runs on the platform's keys. */
-  copy: {
-    readonly aiIncluded?: { readonly title: string; readonly subtitle: string; readonly note: string };
-    readonly modelsIncluded?: string;
-  };
 }

@@ -15,6 +15,7 @@ import {
 } from '~/lib/team/library';
 import { slimFiles, UPLOAD_BUDGET } from '~/lib/team/slim-upload';
 import { classNames as cx } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 export const meta: MetaFunction = () => [{ title: pageTitle('Design System Studio') }];
 
@@ -594,7 +595,7 @@ export default function DesignStudioPage() {
       setFiles(originalFiles);
       setTurns((current) => [
         ...current,
-        { role: 'assistant', content: error instanceof Error ? error.message : 'Something went wrong.', error: true },
+        { role: 'assistant', content: userMessage(error, 'Something went wrong.'), error: true },
       ]);
     } finally {
       setBusy(false);
@@ -669,7 +670,7 @@ export default function DesignStudioPage() {
       setItemId(data.item.id);
       setNotice(`Saved “${data.item.name}” to the Hub.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not save.');
+      setNotice(userMessage(error, 'Could not save.'));
     } finally {
       setIsSaving(false);
     }

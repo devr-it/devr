@@ -3,6 +3,7 @@ import {
   activityKind,
   activityPeople,
   dayHeading,
+  teamTabs,
   EMPTY_MEMBER_FILTER,
   expiresIn,
   filterActivity,
@@ -92,6 +93,15 @@ describe('memberPermissions', () => {
     expect(memberPermissions(admin, people[1]).manage).toBe(false);
   });
 
+  it('only the owner manages an admin; admins manage members', () => {
+    const otherAdmin = { id: 'a2', role: 'admin', disabled: false };
+    const member = { id: 'm', role: 'member', disabled: false };
+    const all = { manage: true, changeRole: true, resetPassword: true, signOut: true, removeAccess: true };
+    expect(memberPermissions(owner, otherAdmin)).toMatchObject(all);
+    expect(memberPermissions(admin, member)).toMatchObject(all);
+    expect(Object.values(memberPermissions(admin, otherAdmin)).some(Boolean)).toBe(false);
+  });
+
   it('only the owner can hand over ownership', () => {
     expect(memberPermissions(owner, people[2]).makeOwner).toBe(true);
     expect(memberPermissions(admin, people[2]).makeOwner).toBe(false);
@@ -173,5 +183,18 @@ describe('expiresIn', () => {
     expect(expiresIn(hours(5), now)).toBe('expires in 5 h');
     expect(expiresIn(hours(0.5), now)).toBe('expires soon');
     expect(expiresIn(hours(-1), now)).toBe('expired');
+  });
+});
+
+describe('the Team page’s tabs per edition', () => {
+  it('has no Connections tab where the platform runs AI and hosting (Devr Cloud)', () => {
+    expect(teamTabs(true)).toEqual(['members', 'activity', 'organization']);
+    expect(teamTab('connections', true)).toBe('members');
+    expect(teamTab('activity', true)).toBe('activity');
+  });
+
+  it('keeps every tab in Community', () => {
+    expect(teamTabs(false)).toEqual(['members', 'connections', 'activity', 'organization']);
+    expect(teamTab('connections')).toBe('connections');
   });
 });

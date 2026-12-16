@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { Group, Row } from './ui';
 import { Switch } from '~/components/ui/Switch';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * Settings → Where your apps go → "Made with Devr". Published apps show a
@@ -38,7 +39,7 @@ export function MadeWithBadgeSetting() {
       setOn(Boolean(data?.madeWithBadge));
       toast.success(value ? 'Published apps show the badge.' : 'The badge is off for every app.');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Couldn’t save. Try again.');
+      toast.error(userMessage(error, 'Couldn’t save. Try again.'));
     } finally {
       setBusy(false);
     }

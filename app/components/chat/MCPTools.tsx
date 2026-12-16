@@ -4,6 +4,7 @@ import { secondaryButton } from '~/components/settings/ui';
 import * as Modal from '~/components/ui/Dialog';
 import type { MCPServer } from '~/lib/services/mcpService';
 import { useMCPStore } from '~/lib/stores/mcp';
+import { userMessage } from '~/utils/userMessage';
 
 interface McpToolsProps {
   open: boolean;
@@ -13,7 +14,7 @@ interface McpToolsProps {
 const quietLine = 'py-6 text-center text-[13px] text-devr-elements-textSecondary';
 
 function describeFailure(failure: unknown) {
-  return failure instanceof Error ? failure.message : 'The check did not finish.';
+  return userMessage(failure, 'The check did not finish.');
 }
 
 /** The connector list, or a loading / empty notice in its place. */

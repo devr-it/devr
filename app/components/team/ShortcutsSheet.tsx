@@ -4,12 +4,13 @@ import { useNavigate } from 'react-router';
 import { OPEN_SHORTCUTS_EVENT, TOGGLE_TERMINAL_EVENT, openCommandPalette } from './studio-events';
 import { toggleTheme } from '~/lib/stores/theme';
 import {
-  GO_TO,
+  goTargets,
   isMacPlatform,
   isTypingTarget,
   keyLabel,
   SERVER_MAC_KEYS,
   SHORTCUTS,
+  shortcutsFor,
   type ShortcutDef,
 } from '~/lib/team/shortcuts';
 
@@ -62,7 +63,8 @@ function modalIsOpen() {
  */
 type KeyAction = (() => void) | null;
 
-export function ShortcutsSheet() {
+/** `role`: the signed-in person's; Team's keys are only there for the owner and admins. */
+export function ShortcutsSheet({ role }: { role?: string }) {
   const [isShown, setShown] = useState(false);
   const go = useNavigate();
   const mac = useIsMac();
@@ -107,7 +109,7 @@ export function ShortcutsSheet() {
       if (awaitingSecond) {
         gAt = 0;
 
-        const target = GO_TO[letter];
+        const target = goTargets(role)[letter];
 
         // "/" hosts the workbench, which wants a fresh document rather than a client hop.
         return target ? () => (target === '/' ? hardLoad(target) : go(target)) : null;
@@ -143,7 +145,7 @@ export function ShortcutsSheet() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener(OPEN_SHORTCUTS_EVENT, reveal);
     };
-  }, [go]);
+  }, [go, role]);
 
   // While shown: focus the close button, Escape hides, and focus returns afterwards.
   useEffect(() => {
@@ -218,14 +220,16 @@ export function ShortcutsSheet() {
                 {group}
               </h3>
               <dl className="divide-y divide-devr-elements-borderColor">
-                {SHORTCUTS.filter((item) => item.group === group).map((item) => (
-                  <div key={item.id} className="flex items-center justify-between gap-3 py-2">
-                    <dt className="min-w-0 text-[13.5px] text-devr-elements-textPrimary">{item.label}</dt>
-                    <dd>
-                      <Keycaps def={item} mac={mac} className="shrink-0" />
-                    </dd>
-                  </div>
-                ))}
+                {shortcutsFor(role)
+                  .filter((item) => item.group === group)
+                  .map((item) => (
+                    <div key={item.id} className="flex items-center justify-between gap-3 py-2">
+                      <dt className="min-w-0 text-[13.5px] text-devr-elements-textPrimary">{item.label}</dt>
+                      <dd>
+                        <Keycaps def={item} mac={mac} className="shrink-0" />
+                      </dd>
+                    </div>
+                  ))}
               </dl>
             </section>
           ))}

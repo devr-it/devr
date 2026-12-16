@@ -98,8 +98,9 @@ export function passwordChangedEmail(input: { name: string; when: string; forgot
   });
 }
 
-export function memberRemovedEmail(input: { name: string }): RenderedEmail {
+export function memberRemovedEmail(input: { name: string; studioUrl: string }): RenderedEmail {
   return renderEmail({
+    siteUrl: input.studioUrl,
     subject: 'Your access to Devr was removed',
     preheader: 'An admin removed your access to your team’s Devr.',
     heading: 'Your access was removed',
@@ -140,10 +141,14 @@ export function appInviteEmail(input: {
   role: string;
   link: string;
   expiresDays: number;
+
+  /** This Devr's address; the link leads to the app. */
+  studioUrl: string;
 }): RenderedEmail {
   const who = input.inviterName.trim() || 'Someone';
 
   return renderEmail({
+    siteUrl: input.studioUrl,
     subject: `${who} invited you to ${input.appName}`,
     preheader: `Join ${input.appName} as ${input.role}.`,
     heading: `Join ${input.appName}`,
@@ -163,8 +168,9 @@ export function appInviteEmail(input: {
   });
 }
 
-export function testEmail(input: { name: string; transport: string; from: string }): RenderedEmail {
+export function testEmail(input: { name: string; transport: string; from: string; studioUrl: string }): RenderedEmail {
   return renderEmail({
+    siteUrl: input.studioUrl,
     subject: 'Devr test email',
     preheader: 'Email from Devr is working.',
     heading: 'Email works',

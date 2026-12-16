@@ -24,7 +24,7 @@ export const SESSION_COOKIE = 'devr_team_session';
 const SESSION_DAYS = 30;
 const INVITE_DAYS = 7;
 
-import type { TeamRole } from '~/lib/team/roles';
+import { accountTakeoverRefusal, isAdminRole, isOwnerRole, type TeamRole } from '~/lib/team/roles';
 
 export type { TeamRole };
 
@@ -291,17 +291,27 @@ export async function revokeOtherSessions(env: TeamEnv, user: TeamUser, request:
   });
 }
 
-/** Admin: sign a member out on every device without removing their access. */
+/**
+ * Admin: sign someone out on every device without removing their access. Admins do
+ * this to members; only the owner to an admin; nobody to the owner (accountTakeoverRefusal).
+ */
 export async function signOutMember(env: TeamEnv, admin: TeamUser, memberId: unknown, meta?: RequestMeta) {
   if (typeof memberId !== 'string' || !memberId) {
     return 'Unknown member.';
   }
 
   return withSql(env, async (sql) => {
-    const [member] = await sql<{ email: string }[]>`select email from team_users where id = ${memberId}`;
+    const [member] = await sql<{ email: string; role: TeamRole }[]>`
+      select email, role from team_users where id = ${memberId}`;
 
     if (!member) {
       return 'Unknown member.';
+    }
+
+    const refusal = accountTakeoverRefusal(admin, { id: memberId, role: member.role });
+
+    if (refusal) {
+      return refusal;
     }
 
     await sql`delete from team_sessions where user_id = ${memberId}`;
@@ -540,11 +550,18 @@ export async function createPasswordReset(
   }
 
   return withSql(env, async (sql) => {
-    const [member] = await sql<{ email: string; disabled: boolean }[]>`
-      select email, disabled from team_users where id = ${memberId}`;
+    const [member] = await sql<{ email: string; disabled: boolean; role: TeamRole }[]>`
+      select email, disabled, role from team_users where id = ${memberId}`;
 
     if (!member) {
       return { ok: false as const, error: 'Unknown member.' };
+    }
+
+    // A reset link hands over the account: admins make them for members, only the owner for admins.
+    const refusal = accountTakeoverRefusal(admin, { id: memberId, role: member.role });
+
+    if (refusal) {
+      return { ok: false as const, error: refusal };
     }
 
     if (member.disabled) {
@@ -722,6 +739,11 @@ export async function updateMember(
       // The owner can only change by handing ownership over (transferOwnership).
       if (target.role === 'owner') {
         return 'This is the organization’s owner. The owner can hand ownership to someone else from their own Team page.';
+      }
+
+      // Otherwise an admin could demote another admin to member, then reset their password.
+      if (isAdminRole(target.role) && !isOwnerRole(admin.role)) {
+        return 'Only the owner can change an admin’s role or access.';
       }
 
       if (change.role === 'owner') {

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPalette } from './CommandPalette';
 import { ShortcutsSheet } from './ShortcutsSheet';
@@ -76,6 +76,9 @@ describe('CommandPalette', () => {
     expect(within(dialog).queryByText('Invite a teammate')).toBeNull();
     expect(within(dialog).queryByText('Where your apps go')).toBeNull();
     expect(within(dialog).queryByText('Build speed')).toBeNull();
+
+    // The Team page sends members away, so they are not offered it.
+    expect(within(dialog).queryByText('Team & access')).toBeNull();
   });
 
   it('lists the same settings sections as Settings: members see their Usage, and Cloud sections in Devr Cloud', async () => {
@@ -144,4 +147,34 @@ describe('ShortcutsSheet', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
   });
+
+  it('neither lists nor opens Team for a member', async () => {
+    const at = (role: string) =>
+      render(
+        <MemoryRouter initialEntries={['/projects']}>
+          <ShortcutsSheet role={role} />
+          <Where />
+        </MemoryRouter>,
+      );
+
+    const goTeam = async () => {
+      await settle(() => fireEvent.keyDown(document.body, { key: 'g' }));
+      await settle(() => fireEvent.keyDown(document.body, { key: 't' }));
+    };
+
+    const member = at('member');
+    await goTeam();
+    expect(screen.getByTestId('where').textContent).toBe('/projects');
+    await settle(() => fireEvent.keyDown(document.body, { key: '?' }));
+    expect(screen.queryByText('Team')).toBeNull();
+    member.unmount();
+
+    at('admin');
+    await goTeam();
+    expect(screen.getByTestId('where').textContent).toBe('/team');
+    await settle(() => fireEvent.keyDown(document.body, { key: '?' }));
+    expect(screen.getByText('Team')).toBeTruthy();
+  });
 });
+
+const Where = () => <p data-testid="where">{useLocation().pathname}</p>;

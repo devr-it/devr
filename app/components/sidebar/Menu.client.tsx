@@ -26,9 +26,10 @@ import { ThemeSwitch as ThemeToggle } from '~/components/ui/ThemeSwitch';
 import * as prefetching from '~/lib/performance/prefetch';
 import * as storage from '~/lib/persistence';
 import { profileStore as localProfile } from '~/lib/stores/profile';
-import { isAdminRole, roleLabel } from '~/lib/team/roles';
+import { canDeleteProject, isAdminRole, roleLabel } from '~/lib/team/roles';
 import { classNames as cx } from '~/utils/classNames';
 import { cubicEasingFn as easeCurve } from '~/utils/easings';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * The projects panel: slides in beside the rail when the header's Projects
@@ -173,7 +174,17 @@ export function Menu() {
 
   const shown = useMemo(() => projectList.filterProjects(projects, settledSearch), [projects, settledSearch]);
   const sections = useMemo(() => projectList.groupByDate(shown), [shown]);
-  const shownIds = useMemo(() => shown.map((project) => project.id), [shown]);
+
+  // In a team only the project's owner or an admin deletes it; projects kept in this browser are all the person's own.
+  const inTeam = storage.isServerDatabase(storage.db);
+
+  const mayDelete = useCallback(
+    (project: Project) => !inTeam || canDeleteProject(teamUser, project.ownerId),
+    [inTeam, teamUser],
+  );
+
+  const pickableIds = useMemo(() => shown.filter(mayDelete).map((project) => project.id), [shown, mayDelete]);
+  const anyDeletable = projects.some(mayDelete);
 
   const reload = useCallback(async () => {
     let fresh: Project[];
@@ -181,7 +192,7 @@ export function Menu() {
     try {
       fresh = await readProjects();
     } catch (failure) {
-      toast.error(failure instanceof Error ? failure.message : 'Could not load projects');
+      toast.error(userMessage(failure, 'Could not load projects'));
       return;
     }
 
@@ -239,7 +250,7 @@ export function Menu() {
   );
 
   const deletePicked = useCallback(async () => {
-    const targets = projects.filter((project) => picked.includes(project.id));
+    const targets = projects.filter((project) => picked.includes(project.id) && mayDelete(project));
     const total = targets.length;
 
     if (total === 0) {
@@ -290,7 +301,7 @@ export function Menu() {
     setPicking(false);
     await reload();
     leaveIfOpen(removed);
-  }, [projects, picked, reload]);
+  }, [projects, picked, mayDelete, reload]);
 
   const copyProject = useCallback(
     async (projectId: string) => {
@@ -314,7 +325,7 @@ export function Menu() {
     [],
   );
 
-  const allShownPicked = projectList.allVisibleSelected(picked, shownIds);
+  const allShownPicked = projectList.allVisibleSelected(picked, pickableIds);
 
   let emptyNote: string | undefined;
 
@@ -347,7 +358,7 @@ export function Menu() {
                 <span className="i-ph:plus h-4 w-4" />
                 <span className="text-sm font-medium">New project</span>
               </a>
-              <PickModeButton active={picking} onFlip={flipPicking} />
+              {anyDeletable || picking ? <PickModeButton active={picking} onFlip={flipPicking} /> : null}
             </div>
             <label className="relative block w-full">
               <span className="i-ph:magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-devr-elements-textTertiary" />
@@ -372,8 +383,8 @@ export function Menu() {
                 <UiButton
                   variant="ghost"
                   size="sm"
-                  disabled={shownIds.length === 0}
-                  onClick={() => setPicked((before) => projectList.toggleAllVisible(before, shownIds))}
+                  disabled={pickableIds.length === 0}
+                  onClick={() => setPicked((before) => projectList.toggleAllVisible(before, pickableIds))}
                 >
                   {allShownPicked ? 'Deselect all' : 'Select all'}
                 </UiButton>
@@ -406,10 +417,10 @@ export function Menu() {
                         exportChat={exportProject}
                         selectionMode={picking}
                         isSelected={picked.includes(project.id)}
-                        onToggleSelection={pickOne}
+                        onToggleSelection={mayDelete(project) ? pickOne : undefined}
                         onOpen={hidePanel}
                         onDuplicate={(projectId) => void copyProject(projectId)}
-                        onDelete={() => void deleteOne(project)}
+                        onDelete={mayDelete(project) ? () => void deleteOne(project) : undefined}
                       />
                     ))}
                   </div>

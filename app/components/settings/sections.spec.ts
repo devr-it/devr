@@ -1,6 +1,6 @@
 import { cloudExtension } from '@devr/cloud/extension';
 import { describe, expect, it } from 'vitest';
-import { isAdminSection, resolveSection, SETTINGS_SECTIONS, visibleSections } from './sections';
+import { isAdminSection, isSelfHostedSection, resolveSection, SETTINGS_SECTIONS, visibleSections } from './sections';
 
 const cloudIds = new Set<string>(cloudExtension.settingsSections.map(({ id }) => id));
 
@@ -46,6 +46,19 @@ describe('settings sections', () => {
     expect(visibleSections(false).map(({ id }) => id)).not.toContain('usage');
     expect(visibleSections(false, true).map(({ id }) => id)).toContain('usage');
     expect(resolveSection('budgets')).toBe('usage');
+  });
+
+  it('hides Models and Where your apps go in Devr Cloud, where the platform runs them', () => {
+    const cloud = visibleSections(true, true, true).map(({ id }) => id);
+    const community = visibleSections(true, true, false).map(({ id }) => id);
+
+    expect(cloud).not.toContain('models');
+    expect(cloud).not.toContain('hosting');
+    expect(cloud).toEqual(expect.arrayContaining(['account', 'connectors', 'usage', 'data', 'help']));
+    expect(community).toEqual(expect.arrayContaining(['models', 'hosting']));
+    expect(isSelfHostedSection('models')).toBe(true);
+    expect(isSelfHostedSection('hosting')).toBe(true);
+    expect(isSelfHostedSection('connectors')).toBe(false);
   });
 
   it('shows Build speed to admins only', () => {

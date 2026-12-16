@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-import { ago, StatusPill, UrlRow } from './InfraParts';
+import { StatusPill, UrlRow } from './InfraParts';
 import { CodeExportStatus } from './StackParts';
 import { infraRequest, useInfra } from './useInfra';
+import { TimeAgo } from '~/components/ui/TimeAgo';
 import { timeLeft, type InfraDetails, type InfraSummary, type InfraView } from '~/lib/team/infra';
 import { classNames } from '~/utils/classNames';
+import { userMessage } from '~/utils/userMessage';
 
 /*
  * The app's page: its own hosting (status, test and live addresses, code
@@ -171,7 +173,7 @@ export function HostingCard({ projectRef }: { projectRef: string }) {
       toast.success(done);
       void loadDetails();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Something went wrong. Try again.');
+      toast.error(userMessage(error, 'Something went wrong. Try again.'));
     } finally {
       setBusy(null);
     }
@@ -191,7 +193,7 @@ export function HostingCard({ projectRef }: { projectRef: string }) {
 
       setLogs((data.lines ?? []).map((line) => line.message));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not load the app’s messages.');
+      toast.error(userMessage(error, 'Could not load the app’s messages.'));
     } finally {
       setBusy(null);
     }
@@ -264,7 +266,13 @@ export function HostingCard({ projectRef }: { projectRef: string }) {
           label="Live"
           tone="live"
           url={infra.liveUrl}
-          hint={infra.liveAt ? `Live since ${ago(infra.liveAt)}` : undefined}
+          hint={
+            infra.liveAt ? (
+              <>
+                Live since <TimeAgo value={infra.liveAt} dateAfterDays={1} />
+              </>
+            ) : undefined
+          }
         />
         <UrlRow label="Test" tone="test" url={infra.devUrl} />
       </div>
@@ -375,7 +383,9 @@ export function HostingCard({ projectRef }: { projectRef: string }) {
                   <span className="min-w-0 flex-1 truncate text-[13px] text-devr-elements-textPrimary">
                     {item.message ?? 'Update'}
                   </span>
-                  <span className="text-[12px] text-devr-elements-textTertiary">{ago(item.createdAt)}</span>
+                  <span className="text-[12px] text-devr-elements-textTertiary">
+                    <TimeAgo value={item.createdAt} empty="" dateAfterDays={1} />
+                  </span>
                   {manage &&
                   environment === 'production' &&
                   !item.current &&

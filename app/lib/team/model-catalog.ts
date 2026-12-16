@@ -72,7 +72,6 @@ export const MODEL_FAMILIES: ModelFamily[] = [
       'anthropic/claude-opus-4.8',
       'anthropic/claude-sonnet-5.5',
       'anthropic/claude-sonnet-4.6',
-      'anthropic/claude-3.5-sonnet',
     ],
     fast: ['anthropic/claude-haiku-5.5', 'anthropic/claude-haiku-4.5'],
   },
