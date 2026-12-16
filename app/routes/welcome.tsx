@@ -633,6 +633,17 @@ export default function WelcomeRoute() {
                   </li>
                 </>
               ) : null}
+              {[
+                { href: '/pricing', label: 'Pricing' },
+                { href: '/terms', label: 'Terms' },
+                { href: '/privacy', label: 'Privacy' },
+              ].map((item) => (
+                <li key={item.href}>
+                  <a className="hover:text-devr-elements-textPrimary" href={item.href}>
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </nav>
         </div>
