@@ -1,0 +1,134 @@
+// Global stylesheet for the Studio: tokens first, then shared motion, then per-widget sheets.
+@use 'variables';
+@use 'z-index';
+@use 'animations';
+@use 'components/terminal';
+@use 'components/code';
+@use 'components/editor';
+@use 'components/toast';
+
+$page-surface: var(--devr-elements-bg-depth-1);
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  background-color: $page-surface;
+  font-family: var(--studio-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  letter-spacing: -0.01em;
+}
+
+/* Apple-style focus ring for every keyboard-focusable control. */
+:where(button, a, input, textarea, select, summary, [role='button'], [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--studio-focus-ring);
+}
+
+/*
+ * The compat reset leaves native button paint in place; unstyled buttons
+ * (text links, icon buttons) should sit on whatever is behind them.
+ * :where() keeps this at zero specificity so any utility class wins.
+ */
+:where(button) {
+  background-color: transparent;
+}
+
+/* What the welcome tour is pointing at. */
+.sy-tour-target {
+  outline: 2px solid rgb(var(--sy-accent-500) / 0.45);
+  outline-offset: 6px;
+  border-radius: var(--studio-radius-lg);
+  transition: outline-color 200ms ease;
+
+  &.sy-rail {
+    outline-offset: -3px;
+    border-radius: 0;
+  }
+}
+
+::selection {
+  background-color: rgb(var(--sy-accent-500) / 0.16);
+}
+
+/* Shared surfaces used across the Studio screens. */
+.studio-glass {
+  background: var(--studio-glass);
+  border: 1px solid var(--studio-glass-border);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.studio-card {
+  background: $page-surface;
+  border: 1px solid var(--devr-elements-#{'borderColor'});
+  border-radius: var(--studio-radius-lg);
+  box-shadow: var(--studio-shadow-md);
+}
+
+:root {
+  // Glow colours for the home-screen light rays (BackgroundRays reads these).
+  --gradient-opacity: 0.8;
+
+  @each $name, $rgb in (primary: (158, 117, 240), secondary: (138, 43, 226), accent: (128, 59, 239)) {
+    --#{$name}-color: rgba(#{$rgb}, var(--gradient-opacity));
+  }
+}
+
+/*
+ * Thin scrollbars that show only a rounded thumb. Chromium and Firefox follow
+ * the standard properties (and then skip the ::-webkit-scrollbar parts);
+ * Safari only understands the ::-webkit-scrollbar parts.
+ */
+@mixin slim-scrollbar($thumb, $thumb-hover, $size: 8px, $inset: 2px, $hover-container: true) {
+  scrollbar-width: thin;
+  scrollbar-color: $thumb transparent;
+
+  @if $hover-container {
+    &:hover {
+      scrollbar-color: $thumb-hover transparent;
+    }
+  }
+
+  &::-webkit-scrollbar {
+    width: $size;
+    height: $size;
+  }
+
+  // Once the bar is styled, WebKit draws no arrow buttons and an empty track; only the corner needs clearing.
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  // The transparent border insets the painted thumb from the edges.
+  &::-webkit-scrollbar-thumb {
+    border: $inset solid transparent;
+    border-radius: $size;
+    background: $thumb padding-box;
+
+    &:hover {
+      background-color: $thumb-hover;
+    }
+  }
+}
+
+.modern-scrollbar {
+  overflow: auto;
+}
+
+.modern-scrollbar, .modern-scrollbar-invert, .xterm .xterm-viewport {
+  @include slim-scrollbar(var(--modern-scrollbar-thumb-background), var(--modern-scrollbar-thumb-backgroundHover));
+}
+
+// Narrower and in the text colours, for short lists inside dialogs.
+.custom-scrollbar {
+  @include slim-scrollbar(
+    var(--devr-elements-textTertiary),
+    var(--devr-elements-textSecondary),
+    $size: 6px,
+    $inset: 0,
+    $hover-container: false
+  );
+}

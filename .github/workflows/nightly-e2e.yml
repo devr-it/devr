@@ -1,0 +1,149 @@
+name: Nightly golden path
+
+# Every night (and on demand): a fresh Studio in team mode builds "a simple to-do
+# list for my team" with a real AI model, checks it, publishes it to the built-in
+# app host and uses it. On failure it opens (or updates) an issue with the logs.
+# See e2e/README.md. Needs the repository secret DEVR_E2E_ANTHROPIC_KEY for the
+# AI part; without it only the smoke part runs, with a notice.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-e2e
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  golden-path:
+    name: Golden path (build, check, publish, use)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: devr
+          POSTGRES_PASSWORD: devr
+          POSTGRES_DB: devr_nightly
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devr -d devr_nightly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://devr:devr@localhost:5432/devr_nightly
+      APP_HOST_URL: http://localhost:8080
+      DEVR_E2E_EXPECT_APPHOST: '1'
+      DEVR_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the Studio
+        run: pnpm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start the Studio (team mode) and the app host
+        run: |
+          TEAM_SECRET_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$TEAM_SECRET_KEY"
+          echo "TEAM_SECRET_KEY=$TEAM_SECRET_KEY" >> "$GITHUB_ENV"
+          TEAM_SECRET_KEY="$TEAM_SECRET_KEY" e2e/serve.sh --apphost
+
+      - name: Is there an AI key?
+        env:
+          DEVR_E2E_ANTHROPIC_KEY: ${{ secrets.DEVR_E2E_ANTHROPIC_KEY }}
+        run: |
+          if [ -z "$DEVR_E2E_ANTHROPIC_KEY" ]; then
+            echo "::notice title=Golden path skipped::The repository secret DEVR_E2E_ANTHROPIC_KEY is not set, so only the smoke part (setup, Settings, Help) runs. Add the secret to build, check and publish with a real AI model."
+          else
+            echo "AI key present: running the full golden path."
+          fi
+
+      - name: Golden path
+        env:
+          DEVR_E2E_ANTHROPIC_KEY: ${{ secrets.DEVR_E2E_ANTHROPIC_KEY }}
+        run: pnpm run test:golden
+
+      - name: Stop the Studio and the app host
+        if: always()
+        run: e2e/serve.sh --stop
+
+      - name: Keep logs, screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-golden-path-${{ github.run_id }}
+          path: |
+            e2e/logs/
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Open or update an issue
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const label = 'nightly-e2e';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The nightly golden path failed on \`${context.sha.slice(0, 12)}\`.`,
+              '',
+              `- Run: ${runUrl}`,
+              `- Logs, screenshots, videos and Playwright traces: the **nightly-golden-path-${context.runId}** artifact on that run`,
+              '- Reproduce locally: see e2e/README.md',
+            ].join('\n');
+
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch {
+              await github.rest.issues.createLabel({
+                ...context.repo,
+                name: label,
+                color: 'b60205',
+                description: 'The nightly golden-path end-to-end run failed',
+              });
+            }
+
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              labels: label,
+              per_page: 1,
+            });
+
+            if (open.length > 0) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: open[0].number, body });
+              core.notice(`Commented on #${open[0].number}`);
+            } else {
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo,
+                title: 'Nightly golden path failed',
+                labels: [label, 'bug'],
+                body,
+              });
+              core.notice(`Opened #${issue.number}`);
+            }

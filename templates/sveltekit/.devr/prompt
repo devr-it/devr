@@ -1,0 +1,4 @@
+This starter is a front end with no server of its own. Anything the app saves (records, sign-in, uploads) goes to Devr's built-in backend, never to localStorage, and the app starts empty with no made-up records.
+Make it beautiful and complete: a real product, not a demo. Calm layout, generous spacing, one accent colour, light and dark mode, responsive from 360px.
+Do not add new UI kits or icon packages unless asked.
+Start the dev script right after the plan, before building features, and keep it running for the whole build: build the first screen with its empty state first, then each next feature, so the preview shows the app growing; edits reload it.

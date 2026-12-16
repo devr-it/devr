@@ -1,0 +1,208 @@
+/*
+ * Typography for assistant messages rendered by Markdown.tsx.
+ *
+ * Action blocks (`.actions`, file and shell steps) are rendered inside the
+ * same markdown tree but style themselves, so list, heading and inline-code
+ * rules skip anything that is, or contains, an action block.
+ */
+
+$mono-stack: ui-monospace, 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+$mono-size: 13px;
+
+$block-gap: 16px;
+$section-gap: 24px;
+$rule-color: var(--devr-elements-borderColor);
+
+// Theme tokens the reply text is painted with.
+$ink: var(--devr-elements-textPrimary);
+$ink-quiet: var(--devr-elements-textTertiary);
+$link-ink: var(--devr-elements-messages-linkColor);
+$chip-fill: var(--devr-elements-messages-inlineCode-background);
+$chip-ink: var(--devr-elements-messages-inlineCode-text);
+
+// Tables keep a light, fixed palette.
+$cell-rule: #dfe2e5;
+$stripe: #f6f8fa;
+
+// Space after every child but the last.
+@mixin gap-after-children($gap) {
+  > :not(:last-child) {
+    margin-block-end: $gap;
+  }
+}
+
+/// Applies the nested rules only when the element is not part of an action block.
+@mixin outside-actions {
+  // Neither an action block's ancestor nor inside one.
+  &:not(:global(.actions *), :has(:global(.actions))) {
+    @content;
+  }
+}
+
+@mixin mono {
+  font-family: $mono-stack;
+  font-size: $mono-size;
+}
+
+.body {
+  line-height: 1.6;
+  color: $ink;
+
+  // Vertical rhythm between top-level blocks.
+  @include gap-after-children($block-gap);
+
+  :global(.artifact) {
+    margin-block: 1.5em;
+    margin-inline: 0;
+  }
+
+  /* Headings ------------------------------------------------------------- */
+
+  :is(h1, h2, h3, h4, h5, h6) {
+    @include outside-actions {
+      margin-block-start: $section-gap;
+      margin-block-end: $block-gap;
+      font-weight: 600;
+      line-height: 1.25;
+      color: $ink;
+    }
+  }
+
+  // Top two levels are underlined like section breaks.
+  @each $level, $size in (h1: 2em, h2: 1.5em) {
+    #{$level} {
+      font-size: $size;
+      padding-block-end: 0.3em;
+      border-block-end: 1px solid $rule-color;
+    }
+  }
+
+  @each $level, $size in (h3: 1.25em, h4: 1em, h5: 0.875em) {
+    #{$level} {
+      font-size: $size;
+    }
+  }
+
+  h6 {
+    font-size: 0.85em;
+    color: #6a737d;
+  }
+
+  /* Text ----------------------------------------------------------------- */
+
+  p {
+    // Model output often relies on single line breaks.
+    white-space: pre-wrap;
+
+    // The last paragraph leaves its spacing to the container.
+    &:not(:last-of-type) {
+      margin-block: 0 $block-gap;
+    }
+  }
+
+  a {
+    cursor: pointer;
+    color: $link-ink;
+    text-decoration-line: none;
+
+    &:hover {
+      text-decoration-line: underline;
+    }
+  }
+
+  blockquote {
+    margin: 0;
+    padding: 0 1em;
+    color: $ink-quiet;
+    border-inline-start: 0.25em solid $rule-color;
+  }
+
+  /* Code ----------------------------------------------------------------- */
+
+  // Inline code; fenced blocks are handled by `pre` below.
+  :not(pre) > code {
+    @include mono;
+
+    @include outside-actions {
+      padding-block: 0.2em;
+      padding-inline: 0.4em;
+      border-radius: 6px;
+      color: $chip-ink;
+      background-color: $chip-fill;
+    }
+  }
+
+  pre {
+    padding: 20px 16px;
+    border-radius: 6px;
+  }
+
+  // The highlighter paints its own background; the block just scrolls.
+  pre:has(> code) {
+    @include mono;
+    background: none;
+    overflow-x: auto;
+    min-width: 0;
+  }
+
+  /* Lists ---------------------------------------------------------------- */
+
+  :is(ul, ol) {
+    @include outside-actions {
+      padding-inline-start: 2em;
+      margin-block: 0 $block-gap;
+    }
+  }
+
+  @each $list, $marker in (ul: disc, ol: decimal) {
+    #{$list} {
+      @include outside-actions {
+        list-style-type: $marker;
+      }
+    }
+  }
+
+  li {
+    @include outside-actions {
+      // Items after the first sit a little apart.
+      & + li {
+        margin-top: 8px;
+      }
+
+      @include gap-after-children($block-gap);
+    }
+  }
+
+  /* Media and separators ------------------------------------------------- */
+
+  img {
+    box-sizing: border-box; // so padding or borders never push it past the column
+    max-width: 100%;
+  }
+
+  hr {
+    height: 0.25em;
+    margin: $section-gap 0;
+    padding: 0;
+    border: 0;
+    background-color: $rule-color;
+  }
+
+  /* Tables --------------------------------------------------------------- */
+
+  table {
+    width: 100%;
+    margin-block-end: $block-gap;
+    border-collapse: collapse; // shared cell borders
+
+    :is(th, td) {
+      padding: 6px 13px;
+      border: 1px solid $cell-rule;
+    }
+
+    // Zebra striping.
+    tr:nth-child(even) {
+      background-color: $stripe;
+    }
+  }
+}

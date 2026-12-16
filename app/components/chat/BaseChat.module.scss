@@ -1,0 +1,25 @@
+// The chat column beside the workbench. When the chat is hidden the workbench
+// takes the whole width and the chat slides half its width left as it fades.
+
+$rail: var(--studio-rail-width, 0px);
+
+.Chat {
+  opacity: 1;
+}
+
+.BaseChat[data-chat-visible='false'] {
+  // Full width, but never under the navigation rail (its toggle must stay clickable).
+  --workbench-left: #{$rail};
+  --workbench-inner-width: calc(100vw - #{$rail});
+
+  .Chat {
+    --at-apply: devr-ease-cubic-bezier;
+    opacity: 0;
+    transform: translateX(-50%);
+    transition: {
+      property: transform, opacity;
+      duration: 300ms;
+    }
+    will-change: transform, opacity;
+  }
+}

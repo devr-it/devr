@@ -1,0 +1,13 @@
+This starter is React 18 + TypeScript + Vite 5 + Tailwind CSS 3, with lucide-react for icons, and no server of its own.
+Anything the app saves (records, sign-in, uploads) goes to Devr's built-in backend, never to localStorage, and the app starts empty with no made-up records.
+Make it complete: a real product, not a demo. Use lucide-react for icons and logos. Do not add other UI kit or icon packages unless asked.
+Use Unsplash photos only with URLs you know exist; link them, never download them.
+Start the dev script right after the plan, before building features, and keep it running for the whole build: build the first screen with its empty state first, then each next feature, so the preview shows the app growing; edits reload it.
+
+Design (src/components/ui is the app's UI kit; import from './components/ui'):
+- Build every screen from the kit: AppShell (sidebar, phone bottom bar), PageHeader, Button, Input, Textarea, Select, DateInput, Checkbox, Switch, Card, Badge, Avatar, DataTable, Dialog, Sheet, ConfirmDialog, Tabs, DropdownMenu, EmptyState, Skeleton, StatCard, useToast. When something is missing, add a small component to the kit in the same style instead of one-off styling.
+- Brand: set --color-primary (and --color-primary-text) in src/index.css from the brief's Look or the design system, and the app's name in index.html. Use only the semantic colour classes (bg-surface, text-foreground, text-muted, border-border, bg-primary, text-primary-ink, text-danger...), never palette colours like bg-blue-600 or text-gray-500; dark mode then works by itself.
+- Mobile first: every screen works at 390px; DataTable turns into cards on phones; the bottom bar holds up to five main screens.
+- Every screen opens with PageHeader. Lists show SkeletonRows while loading, an EmptyState with the first action when empty, and the error with Try again.
+- Forms: errors inline on their fields (the error prop, the server's fields too), Button loading while saving, a toast when saved. Ask with ConfirmDialog before deleting anything.
+- No lorem ipsum or made-up names, numbers or charts. StatCards show figures computed from saved data; add a chart library (recharts) only when the app shows trends, coloured with the tokens.

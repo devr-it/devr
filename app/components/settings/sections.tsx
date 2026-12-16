@@ -1,0 +1,121 @@
+/* .tsx so UnoCSS scans the icon class names below. */
+
+export const SETTINGS_SECTIONS = [
+  { id: 'account', label: 'Account', icon: 'i-ph:user-circle', summary: 'Your name, photo and sign-in' },
+  { id: 'appearance', label: 'Appearance', icon: 'i-ph:circle-half', summary: 'Light or dark' },
+  { id: 'models', label: 'Models', icon: 'i-ph:sparkle', summary: 'Which AI services Devr can use' },
+  {
+    id: 'connectors',
+    label: 'Connectors',
+    icon: 'i-ph:plugs-connected',
+    summary: 'Now in the Hub, with skills and design systems',
+  },
+  {
+    id: 'hosting',
+    label: 'Where your apps go',
+    icon: 'i-ph:rocket-launch',
+    summary: 'Where apps run, and where their code and data go',
+    adminOnly: true,
+  },
+  {
+    id: 'usage',
+    label: 'Usage',
+    icon: 'i-ph:chart-bar',
+    summary: 'What the AI costs, by person, service and model, and spending limits',
+    teamOnly: true,
+  },
+  {
+    id: 'billing',
+    label: 'Billing',
+    icon: 'i-ph:credit-card',
+    summary: 'Your plan, credits and invoices',
+    teamOnly: true,
+    cloudOnly: true,
+  },
+  {
+    id: 'speed',
+    label: 'Build speed',
+    icon: 'i-ph:gauge',
+    summary: 'How long builds take for the team',
+    adminOnly: true,
+  },
+  { id: 'data', label: 'Data', icon: 'i-ph:database', summary: 'Back up, restore or clear what is saved here' },
+  {
+    id: 'help',
+    label: 'Help',
+    icon: 'i-ph:lifebuoy',
+    summary: 'Is everything working, and copy diagnostics for a bug report',
+  },
+] as const;
+
+export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
+
+/** Sections only admins see (and only in team mode). */
+export function isAdminSection(id: SettingsSectionId): boolean {
+  return SETTINGS_SECTIONS.some((section) => section.id === id && 'adminOnly' in section && section.adminOnly);
+}
+
+/** Sections everyone in a team sees (admins see more in them), and nobody sees outside team mode. */
+export function isTeamSection(id: SettingsSectionId): boolean {
+  return SETTINGS_SECTIONS.some((section) => section.id === id && 'teamOnly' in section && section.teamOnly);
+}
+
+/** Sections only Devr Cloud has (billing); Community never shows them. */
+export function isCloudSection(id: SettingsSectionId): boolean {
+  return SETTINGS_SECTIONS.some((section) => section.id === id && 'cloudOnly' in section && section.cloudOnly);
+}
+
+/** The sections a person sees. */
+export function visibleSections(isAdmin: boolean, teamMode = isAdmin, cloud = false) {
+  return SETTINGS_SECTIONS.filter(
+    (section) =>
+      (isAdmin || !isAdminSection(section.id)) &&
+      (teamMode || !isTeamSection(section.id)) &&
+      (cloud || !isCloudSection(section.id)),
+  );
+}
+
+export const DEFAULT_SECTION: SettingsSectionId = 'account';
+
+export function isSettingsSection(value: unknown): value is SettingsSectionId {
+  return SETTINGS_SECTIONS.some((section) => section.id === value);
+}
+
+/** Older links and names for the same places, so bookmarks keep working. */
+const SECTION_ALIASES: Record<string, SettingsSectionId> = {
+  profile: 'account',
+  theme: 'appearance',
+  providers: 'models',
+  'cloud-providers': 'models',
+  'local-providers': 'models',
+  mcp: 'connectors',
+  github: 'connectors',
+  gitlab: 'connectors',
+  netlify: 'connectors',
+  vercel: 'connectors',
+  supabase: 'connectors',
+  'where-your-apps-go': 'hosting',
+  deploy: 'hosting',
+  spend: 'usage',
+  plan: 'billing',
+  credits: 'billing',
+  budgets: 'usage',
+  diagnostics: 'help',
+  support: 'help',
+  about: 'help',
+};
+
+/** The section to show for a URL segment: itself, its new name, or null when unknown. */
+export function resolveSection(value: string | undefined): SettingsSectionId | null {
+  if (!value) {
+    return null;
+  }
+
+  const normalized = value.toLowerCase();
+
+  if (isSettingsSection(normalized)) {
+    return normalized;
+  }
+
+  return SECTION_ALIASES[normalized] ?? null;
+}

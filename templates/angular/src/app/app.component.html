@@ -1,0 +1,16 @@
+<!-- Starter screen: replace it with your app. Routed pages render in <router-outlet />. -->
+<main class="welcome">
+  <section class="card">
+    <span class="badge">Angular starter</span>
+    <h1>Hello, {{ title }}</h1>
+    <p class="lead">Your app is running. Edit <code>src/app/app.component.html</code> to start building.</p>
+
+    <nav class="links" aria-label="Angular resources">
+      @for (link of links; track link.href) {
+        <a [href]="link.href" target="_blank" rel="noopener">{{ link.label }} <span aria-hidden="true">↗</span></a>
+      }
+    </nav>
+  </section>
+</main>
+
+<router-outlet />

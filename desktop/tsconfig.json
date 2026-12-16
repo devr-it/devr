@@ -1,0 +1,17 @@
+{
+  // Checked with `npm run typecheck`; scripts/build.mjs bundles src/ with esbuild.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "module": "Preserve",
+    "strict": true,
+    // Lint does not cover desktop/, so the type checker reports unused code.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "test", "vitest.config.mts"]
+}

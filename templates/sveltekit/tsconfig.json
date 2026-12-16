@@ -1,0 +1,13 @@
+{
+	// `svelte-kit sync` writes the base config (module resolution, paths for $lib
+	// and the route types). Set aliases in svelte.config.js, not here: `include`
+	// and `exclude` written below would replace the generated ones, not add to them.
+	"extends": "./.svelte-kit/tsconfig.json",
+	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": true,
+		"strict": true,
+		"resolveJsonModule": true,
+		"skipLibCheck": true
+	}
+}

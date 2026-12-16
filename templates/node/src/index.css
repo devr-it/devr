@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens: the one place the look is decided. Every component in
+ * src/components/ui reads these, so the brand colour is one line
+ * (--color-primary, plus --color-primary-text for the text on it).
+ * A design system or the brief may replace this whole block.
+ */
+:root {
+  --color-primary: #4f46e5;
+  --color-primary-text: #ffffff;
+  --color-accent: #0ea5e9;
+  --color-background: #f7f7f9;
+  --color-surface: #ffffff;
+  --color-text: #18181b;
+  --color-muted: #6b6b76;
+  --color-border: #e6e6ea;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --radius: 12px;
+  --font-body: Inter, -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-heading: var(--font-body);
+
+  /* Derived: follow the tokens above, no need to edit. */
+  --color-surface-muted: color-mix(in srgb, var(--color-text) 4%, var(--color-surface));
+  --color-primary-ink: var(--color-primary); /* the brand colour as text on surfaces */
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-background: #0b0b0e;
+    --color-surface: #16161a;
+    --color-text: #f4f4f5;
+    --color-muted: #a1a1aa;
+    --color-border: #27272d;
+    --color-success: #22c55e;
+    --color-warning: #f59e0b;
+    --color-danger: #f87171;
+    --color-primary-ink: color-mix(in srgb, var(--color-primary) 60%, white);
+    color-scheme: dark;
+  }
+}
+
+[data-theme='dark'] {
+  --color-background: #0b0b0e;
+  --color-surface: #16161a;
+  --color-text: #f4f4f5;
+  --color-muted: #a1a1aa;
+  --color-border: #27272d;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #f87171;
+  --color-primary-ink: color-mix(in srgb, var(--color-primary) 60%, white);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background font-sans text-[15px] leading-6 text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-heading tracking-tight;
+  }
+
+  ::selection {
+    @apply bg-primary/20;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-primary/60 ring-offset-2 ring-offset-background;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

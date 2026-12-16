@@ -1,0 +1,5 @@
+This starter is Next.js (App Router) with TypeScript. Server logic goes in route handlers under app/api and server actions, with zod validation on every input.
+Saved data lives in Postgres through Drizzle ORM: DATABASE_URL in production, PGlite (Postgres in WebAssembly) in the preview. Never keep app data in localStorage, JSON files or in-memory arrays, and start empty with no made-up records.
+Make it beautiful and complete: a real product, not a demo. Calm layout, generous spacing, one accent colour, light and dark mode, responsive from 360px.
+Do not add new UI kits or icon packages unless asked.
+Start the dev script right after the plan, before building features, and keep it running for the whole build: build the first screen with its empty state first, then each next feature, so the preview shows the app growing; edits reload it.

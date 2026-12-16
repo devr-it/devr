@@ -1,0 +1,21 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "worker/Dockerfile",
+    "watchPatterns": [
+      "worker/**",
+      "app/lib/.server/infra/**",
+      "app/lib/.server/team/secrets.ts",
+      "apphost/app-address.mjs"
+    ]
+  },
+  "deploy": {
+    "healthcheckPath": "/healthz",
+    "healthcheckTimeout": 60,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10,
+    "overlapSeconds": 10,
+    "drainingSeconds": 30
+  }
+}

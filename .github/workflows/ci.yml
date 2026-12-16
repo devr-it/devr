@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same pull request supersedes the running checks; pushes
+# to main always finish so every main commit keeps a result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  studio:
+    name: Studio (typecheck, lint, tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # pnpm refuses to change the lockfile when CI is set, so a stale lockfile fails here.
+      - name: Install
+        run: pnpm install
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Unit and integration tests
+        run: pnpm exec vitest run
+
+      - name: Build
+        run: pnpm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  services:
+    name: App host and worker (node --test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: devr
+          POSTGRES_PASSWORD: devr
+          POSTGRES_DB: devr_worker_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devr -d devr_worker_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The worker imports TypeScript from app/lib/.server/infra directly, which needs Node 22.18 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: App host tests
+        working-directory: apphost
+        run: |
+          npm install --no-audit --no-fund
+          node --test
+
+      - name: Worker tests (including the Postgres queue)
+        working-directory: worker
+        env:
+          TEST_DATABASE_URL: postgres://devr:devr@localhost:5432/devr_worker_test
+        run: |
+          npm install --no-audit --no-fund
+          node --test
+
+  smoke:
+    name: Studio smoke test (setup, Settings, Help)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: devr
+          POSTGRES_PASSWORD: devr
+          POSTGRES_DB: devr_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devr -d devr_smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://devr:devr@localhost:5432/devr_smoke
+      DEVR_E2E_EXPECT_APPHOST: '1'
+      DEVR_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      # The app host runs from source next to the Studio; Node 24 suits both.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # pnpm refuses to change the lockfile when CI is set, so a stale lockfile fails here.
+      - name: Install
+        run: pnpm install
+
+      - name: Build
+        run: pnpm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start the Studio and the app host
+        run: |
+          TEAM_SECRET_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$TEAM_SECRET_KEY"
+          echo "TEAM_SECRET_KEY=$TEAM_SECRET_KEY" >> "$GITHUB_ENV"
+          TEAM_SECRET_KEY="$TEAM_SECRET_KEY" e2e/serve.sh --apphost
+
+      - name: Smoke test (no AI key needed)
+        run: pnpm run test:smoke
+
+      - name: Keep logs and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-results
+          path: |
+            e2e/logs/
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+
+  install:
+    name: Install script and Docker Compose file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck
+        run: shellcheck install.sh e2e/serve.sh
+
+      - name: install.sh --check (prerequisites only, starts nothing)
+        run: |
+          sh install.sh --check
+          test ! -f .env || { echo "install.sh --check must not create .env"; exit 1; }
+
+      - name: install.sh refuses unknown options
+        run: |
+          if sh install.sh --no-such-option; then echo "Expected a failure"; exit 1; fi
+
+      - name: docker compose config (as install.sh writes .env)
+        run: |
+          printf 'POSTGRES_PASSWORD=check\nTEAM_SECRET_KEY=check\nSTUDIO_PORT=5173\nAPPHOST_PORT=8080\n' > .env
+          docker compose config --quiet
+          docker compose config --services | sort | tr '\n' ' ' | grep -q 'apphost postgres studio worker'
+          rm .env
+
+      - name: docker compose config fails without secrets
+        run: |
+          if POSTGRES_PASSWORD='' TEAM_SECRET_KEY='' docker compose --env-file /dev/null config --quiet 2>/dev/null; then
+            echo "docker-compose.yaml must refuse to start without POSTGRES_PASSWORD and TEAM_SECRET_KEY"; exit 1
+          fi
+
+  worker-image:
+    name: Worker image loads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The worker's Dockerfile lists every shared file it needs by hand; this
+      # fails when a new import is missing from it, before it can reach a deploy.
+      - name: Build the worker image
+        run: docker build -f worker/Dockerfile -t devr-worker-check .
+      - name: Import every worker module inside the image
+        run: docker run --rm --entrypoint node devr-worker-check -e "import('/app/worker/lib.mjs').then(() => console.log('worker modules load'))"

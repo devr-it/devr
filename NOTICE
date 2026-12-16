@@ -1,0 +1,33 @@
+Devr
+Copyright (c) 2026 Devr contributors
+
+Devr is released under the MIT License (see LICENSE).
+
+-------------------------------------------------------------------------------
+Third-party software
+-------------------------------------------------------------------------------
+
+Devr depends on many open-source packages, each under its own license.
+Those packages are not copied into this repository; they are installed by the
+package manager and their license files ship inside each package.
+
+  - Studio (root):   pnpm licenses list --prod
+  - App host:        cd apphost && npm install && npx license-checker --production
+  - Worker:          cd worker && npm install && npx license-checker --production
+  - Desktop app:     cd desktop && npm install && npx license-checker --production
+
+Components worth calling out:
+
+  - WebContainer API (@webcontainer/api), MIT. The live preview runs in
+    WebContainers; commercial use is subject to its terms:
+    https://webcontainers.io/enterprise
+  - ripgrep (WebAssembly build in public/rg.wasm, from the "ripgrep" npm
+    package), MIT.
+  - Service logos in public/logos come from LobeHub Icons (MIT,
+    https://github.com/lobehub/lobe-icons), Simple Icons (CC0-1.0,
+    https://simpleicons.org) and Devicon (MIT, https://devicon.dev). Logos in
+    public/logos and public/icons are trademarks of their respective owners and
+    are used only to identify those services.
+
+Starter templates in templates/ are Copyright (c) 2026 Devr under the
+MIT License (see the LICENSE file in each template).

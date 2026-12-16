@@ -1,0 +1,16 @@
+{
+  "name": "devr-apphost",
+  "private": true,
+  "type": "module",
+  "description": "Serves apps published from Devr",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "postgres": "^4.3.0"
+  }
+}

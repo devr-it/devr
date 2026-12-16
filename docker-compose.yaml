@@ -1,0 +1,194 @@
+# Devr on your own server: the Studio, the app host and a Postgres database.
+#
+#   ./install.sh            creates .env with random secrets and starts everything
+#   docker compose up -d    the same, once .env exists
+#
+# Then open http://localhost:5173 and finish setup in your browser (admin account,
+# AI key, optional connections). No API keys are needed in .env; anything you do
+# put there takes priority over what is saved in the browser.
+#
+# Optional: connections to people's own tools (Google Sheets, Slack, ...) in the
+# apps you build, through Nango, a separate open-source service (its core is
+# Elastic-licensed, so it runs here as its own container, not inside Devr):
+#
+#   ./install.sh --with-connections      or      docker compose --profile nango up -d
+#
+# Then paste Nango's secret key in Devr under Workspace keys → Connections.
+
+name: devr
+
+x-database-url: &database-url postgres://devr:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (install.sh creates it)}@postgres:5432/devr
+x-team-secret: &team-secret ${TEAM_SECRET_KEY:?Set TEAM_SECRET_KEY in .env (install.sh creates it)}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: devr
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U devr -d devr']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  studio:
+    image: devr-studio:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: devr-ai-production
+    restart: unless-stopped
+    # Optional extras from .env (provider keys, TEAM_DEFAULT_MODEL, ...) reach the Studio as they are.
+    env_file: .env
+    environment:
+      DATABASE_URL: *database-url
+      TEAM_SECRET_KEY: *team-secret
+      # Where published apps are served (the apphost service below), as people's browsers reach it.
+      APP_HOST_URL: ${APP_HOST_URL:-http://localhost:8080}
+      # Each app its own address, <app>.<domain> and <app>--dev.<domain> (wildcard DNS and certificate).
+      # Empty: all apps share APP_HOST_URL's origin, only for trusted apps. See TEAM_MODE.md, "Give each app its own address".
+      APP_HOST_DOMAIN: ${APP_HOST_DOMAIN:-}
+      # How the Studio itself reaches the app host inside Docker, for Settings → Help.
+      APP_HOST_INTERNAL_URL: http://apphost:8080
+      # Your domain(s), comma separated, when the Studio is reached by a name other than localhost or an IP.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      NODE_ENV: production
+      VITE_LOG_LEVEL: ${VITE_LOG_LEVEL:-info}
+    ports:
+      - '${STUDIO_PORT:-5173}:5173'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:5173/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  apphost:
+    image: devr-apphost:local
+    build:
+      context: ./apphost
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      TEAM_SECRET_KEY: *team-secret
+      # The Studio's address, for "Sign in with Devr" in published apps.
+      STUDIO_URL: ${STUDIO_URL:-http://localhost:5173}
+      # Same as on the Studio: the app host routes <app>.<APP_HOST_DOMAIN> by Host header when it is set.
+      APP_HOST_URL: ${APP_HOST_URL:-http://localhost:8080}
+      APP_HOST_DOMAIN: ${APP_HOST_DOMAIN:-}
+      # Connections (optional): empty means "use what is saved in Workspace keys".
+      NANGO_SERVER_URL: ${NANGO_SERVER_URL:-}
+      NANGO_SECRET_KEY: ${NANGO_SECRET_KEY:-}
+      NANGO_CONNECT_URL: ${NANGO_CONNECT_URL:-}
+      PORT: 8080
+    ports:
+      - '${APPHOST_PORT:-8080}:8080'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8080/healthz || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Background jobs: own hosting for published apps (needs Railway and GitHub keys; idle without them).
+  worker:
+    image: devr-worker:local
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: *database-url
+      TEAM_SECRET_KEY: *team-secret
+      # Where apps with their own server reach the connections API (the bare app host).
+      APP_HOST_URL: ${APP_HOST_URL:-http://localhost:8080}
+      APP_HOST_DOMAIN: ${APP_HOST_DOMAIN:-}
+      PORT: 8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8080/healthz || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---- Optional: Nango, for connections to people's own tools (profile "nango") ----
+  # Per Nango's self-hosting setup: the server (API, dashboard and connect screen),
+  # its own Postgres and Redis. install.sh --with-connections fills in the secrets.
+
+  nango-db:
+    image: postgres:16-alpine
+    profiles: [nango]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nango
+      POSTGRES_PASSWORD: ${NANGO_DB_PASSWORD:-}
+      POSTGRES_DB: nango
+    volumes:
+      - nango-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nango -d nango']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  nango-redis:
+    image: redis:7.2.4
+    profiles: [nango]
+    restart: unless-stopped
+
+  nango-server:
+    # Pin a version tag from https://hub.docker.com/r/nangohq/nango-server/tags with NANGO_IMAGE_TAG.
+    image: nangohq/nango-server:${NANGO_IMAGE_TAG:-hosted}
+    profiles: [nango]
+    restart: unless-stopped
+    environment:
+      # Encrypts people's tokens in Nango's database. Never change it once set.
+      NANGO_ENCRYPTION_KEY: ${NANGO_ENCRYPTION_KEY:-}
+      NANGO_DB_HOST: nango-db
+      NANGO_DB_PORT: '5432'
+      NANGO_DB_USER: nango
+      NANGO_DB_PASSWORD: ${NANGO_DB_PASSWORD:-}
+      NANGO_DB_NAME: nango
+      NANGO_DB_SSL: 'false'
+      RECORDS_DATABASE_URL: postgresql://nango:${NANGO_DB_PASSWORD:-}@nango-db:5432/nango
+      NANGO_REDIS_URL: redis://nango-redis:6379
+      SERVER_PORT: '3003'
+      # Nango's public address: tools send people back to <this>/oauth/callback after they sign in.
+      NANGO_SERVER_URL: ${NANGO_PUBLIC_URL:-http://localhost:3003}
+      # The connect screen people see, as their browsers reach it.
+      NANGO_PUBLIC_CONNECT_URL: ${NANGO_CONNECT_URL:-http://localhost:3009}
+      FLAG_SERVE_CONNECT_UI: 'true'
+      # Nango's dashboard asks for this username and password.
+      FLAG_AUTH_ENABLED: 'false'
+      NANGO_DASHBOARD_USERNAME: ${NANGO_DASHBOARD_USERNAME:-admin}
+      NANGO_DASHBOARD_PASSWORD: ${NANGO_DASHBOARD_PASSWORD:-}
+      NANGO_LOGS_ENABLED: 'false'
+    ports:
+      - '${NANGO_PORT:-3003}:3003'
+      - '${NANGO_CONNECT_PORT:-3009}:3009'
+    depends_on:
+      nango-db:
+        condition: service_healthy
+      nango-redis:
+        condition: service_started
+
+volumes:
+  postgres-data:
+  nango-data:

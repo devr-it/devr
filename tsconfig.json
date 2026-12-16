@@ -1,0 +1,33 @@
+{
+  // Type-checking only: Vite builds and bundles everything, tsc never writes files.
+  "compilerOptions": {
+    "noEmit": true,
+
+    // Language and runtime: modern JS in the browser, the Workers runtime and Vite.
+    "target": "ESNext",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["@react-router/cloudflare", "@cloudflare/workers-types", "vite/client", "@types/dom-speech-recognition"],
+    "jsx": "react-jsx",
+
+    // Modules are resolved the way Vite resolves them.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "allowImportingTsExtensions": true, "resolveJsonModule": true, "esModuleInterop": true,
+    "isolatedModules": true, "verbatimModuleSyntax": true,
+
+    // Checking.
+    "strict": true,
+    "skipLibCheck": true, "forceConsistentCasingInFileNames": true,
+
+    "paths": {
+      "~/*": ["./app/*"],
+      // Devr Cloud, or the Community stand-ins when app/cloud/ is absent (scripts/vite/cloud-alias.ts).
+      "@devr/cloud/*": ["./app/cloud/*", "./app/lib/cloud-absent/*"]
+    }
+  },
+
+  // `**` skips dot-folders, so .server and .client are listed on their own.
+  "include": ["**/*.ts", "**/*.tsx", "**/.server/**/*.ts", "**/.server/**/*.tsx", "**/.client/**/*.ts", "**/.client/**/*.tsx"],
+  "exclude": ["node_modules", "build", "templates", "desktop", ".claude"]
+}

@@ -1,0 +1,194 @@
+// Port menu in the preview toolbar: fades in while dropping a few pixels.
+.dropdown-animation {
+  opacity: 0;
+  animation: devrDropIn 150ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes devrDropIn {
+  to {
+    opacity: 1;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+// "Thinking..." dots: each dot brightens in turn, a fifth of a second apart.
+.thinking-ellipsis span {
+  display: inline-block;
+  animation: devrThinkingDot 1200ms ease-in-out infinite;
+
+  @for $dot from 2 through 3 {
+    &:nth-child(#{$dot}) {
+      animation-delay: ($dot - 1) * 200ms;
+    }
+  }
+}
+
+@keyframes devrThinkingDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+/*
+ * Studio motion. Short, eased and small: things settle into place rather
+ * than fly in. Everything here switches off under prefers-reduced-motion.
+ */
+@keyframes syPageIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes syFadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes syPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sySlideInRight {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sySlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes syShimmer {
+  from {
+    background-position: 150% 0;
+  }
+
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* A page or section that just mounted. */
+.sy-page {
+  animation: syPageIn 280ms var(--studio-ease) both;
+}
+
+/* Items in a list or grid; set --sy-i on each for a light stagger (capped). */
+.sy-enter {
+  animation: syPageIn 320ms var(--studio-ease) both;
+  animation-delay: calc(min(var(--sy-i, 0), 12) * 28ms);
+}
+
+.sy-fade {
+  animation: syFadeIn 160ms ease-out both;
+}
+
+/* Dialogs and popovers. */
+.sy-pop {
+  animation: syPopIn 200ms var(--studio-ease) both;
+}
+
+/* Side panels. */
+.sy-panel {
+  animation: sySlideInRight 260ms var(--studio-ease) both;
+}
+
+.sy-rise {
+  animation: sySlideUp 260ms var(--studio-ease) both;
+}
+
+/* Loading placeholder: a soft band of light passing over a muted block. */
+.sy-skeleton {
+  border-radius: var(--studio-radius-sm);
+  background-color: var(--devr-elements-bg-depth-3);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: syShimmer 1.4s ease-in-out infinite;
+}
+
+:root[data-theme='dark'] .sy-skeleton {
+  background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.06) 50%, transparent 100%);
+}
+
+/* Toasts: settle up from below instead of sliding across the screen. */
+.sy-toast-in {
+  animation: sySlideUp 240ms var(--studio-ease) both;
+}
+
+.sy-toast-out {
+  animation: syFadeIn 160ms ease-in reverse both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-page,
+  .sy-enter,
+  .sy-fade,
+  .sy-pop,
+  .sy-panel,
+  .sy-rise,
+  .sy-toast-in,
+  .sy-toast-out,
+  .thinking-ellipsis span {
+    animation: none !important;
+  }
+
+  .sy-skeleton {
+    animation: none;
+    background-image: none;
+  }
+
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
