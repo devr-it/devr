@@ -3,7 +3,7 @@ import postgres from 'postgres';
 import { appAddressConfig, addressMode } from './app-address.mjs';
 import { createHost } from './host.mjs';
 import { installConsoleRedaction } from './redact.mjs';
-import { createTenancy, tenantRoleUsable } from './tenancy.mjs';
+import { createTenancy, enforceRoleWhenReady, tenantRoleUsable } from './tenancy.mjs';
 
 /*
  * Devr app host. Serves apps published from Studio, each on its own
@@ -54,12 +54,11 @@ const role = await tenantRoleUsable(probe);
 await probe.end({ timeout: 2 }).catch(() => undefined);
 
 if (!role) {
-  console.warn(
-    'The devr_tenant role is not set up yet (the Studio creates it when it starts): connecting as the login role.',
-  );
+  console.warn('The devr_tenant role is not set up yet: connecting as the login role until the Studio has created it.');
 }
 
 const tenancy = createTenancy(connect, { role, maxOrgPools: 16 });
+const stopLooking = role ? () => undefined : enforceRoleWhenReady(tenancy);
 const sql = tenancy.sql;
 
 // Connectors need Devr's secret key to read project secrets; without it they answer 503.
@@ -92,6 +91,7 @@ server.listen(PORT, () =>
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
+    stopLooking();
     server.close();
     tenancy.end({ timeout: 5 }).finally(() => process.exit(0));
   });

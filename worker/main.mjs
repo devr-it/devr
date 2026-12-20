@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { hostname } from 'node:os';
 import postgres from 'postgres';
 import { installConsoleRedaction } from '../app/utils/redact.ts';
-import { createTenancy, tenantRoleUsable } from '../apphost/tenancy.mjs';
+import { createTenancy, enforceRoleWhenReady, tenantRoleUsable } from '../apphost/tenancy.mjs';
 import { createWorker, healthHandler, prepareSchema, runLoop } from './lib.mjs';
 
 // Every log line goes through secret redaction (API keys, tokens, Bearer values, passwords in URLs).
@@ -41,9 +41,7 @@ const role = await tenantRoleUsable(owner);
 await owner.end({ timeout: 2 }).catch(() => undefined);
 
 if (!role) {
-  console.warn(
-    'The devr_tenant role is not set up yet (the Studio creates it when it starts): connecting as the login role.',
-  );
+  console.warn('The devr_tenant role is not set up yet: connecting as the login role until the Studio has created it.');
 }
 
 const tenancy = createTenancy(
@@ -51,6 +49,8 @@ const tenancy = createTenancy(
     postgres(env.DATABASE_URL, { max: concurrency + 1, onnotice: () => undefined, connect_timeout: 10, connection }),
   { role, maxOrgPools: 8, name: 'devr-worker' },
 );
+
+const stopLooking = role ? () => undefined : enforceRoleWhenReady(tenancy);
 
 const sql = tenancy.sql;
 
@@ -67,6 +67,7 @@ server.listen(Number(env.PORT) || 8080, () => {
 
 async function shutdown(signal) {
   console.log(`${signal}: finishing the current job, then stopping`);
+  stopLooking();
   controller.abort();
   server.close();
 

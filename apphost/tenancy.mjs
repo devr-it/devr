@@ -69,17 +69,17 @@ export async function hasOrgColumn(sql, table) {
  * @param options.maxOrgPools organizations with an open pool at once (least recently used close first)
  */
 export function createTenancy(connect, { role = false, maxOrgPools = 16, name = 'devr-apphost' } = {}) {
-  const roleParams = role ? { role: TENANT_ROLE } : {};
+  let enforced = role;
 
   const params = (orgId, system) => ({
-    ...roleParams,
+    ...(enforced ? { role: TENANT_ROLE } : {}),
     'devr.org_id': orgId,
     'devr.system': system ? 'on' : 'off',
     application_name: system ? `${name}:system` : name,
   });
 
-  const system = connect(params('', true));
-  const none = connect(params('', false));
+  let system = connect(params('', true));
+  let none = connect(params('', false));
   const pools = new Map(); // orgId -> client, in least-recently-used order
   const storage = new AsyncLocalStorage();
 
@@ -116,21 +116,41 @@ export function createTenancy(connect, { role = false, maxOrgPools = 16, name = 
     return scope ? poolFor(scope.orgId) : none;
   };
 
-  const sql = new Proxy(() => {}, {
-    apply(_target, _this, args) {
-      return current()(...args);
-    },
-    get(_target, prop) {
-      if (prop === 'end') {
-        return end;
-      }
+  // Looks the client up on every use, so callers that keep a reference follow enforceRole().
+  const forward = (pick) =>
+    new Proxy(() => {}, {
+      apply(_target, _this, args) {
+        return pick()(...args);
+      },
+      get(_target, prop) {
+        if (prop === 'end') {
+          return end;
+        }
 
-      const client = current();
-      const value = client[prop];
+        const client = pick();
+        const value = client[prop];
 
-      return typeof value === 'function' ? value.bind(client) : value;
-    },
-  });
+        return typeof value === 'function' ? value.bind(client) : value;
+      },
+    });
+
+  /** Opens every pool again as the tenant role; queries already running finish on the old ones. */
+  function enforceRole() {
+    if (enforced) {
+      return;
+    }
+
+    const old = [system, none, ...pools.values()];
+
+    enforced = true;
+    system = connect(params('', true));
+    none = connect(params('', false));
+    pools.clear();
+
+    for (const client of old) {
+      void client.end({ timeout: 30 }).catch(() => undefined);
+    }
+  }
 
   async function end(options) {
     await Promise.allSettled([system, none, ...pools.values()].map((client) => client.end(options)));
@@ -138,8 +158,9 @@ export function createTenancy(connect, { role = false, maxOrgPools = 16, name = 
   }
 
   return {
-    sql,
-    system,
+    sql: forward(current),
+    system: forward(() => system),
+    enforceRole,
 
     /** fn inside one organization (an invalid or missing id: inside none, so nothing is visible). */
     run(orgId, fn) {
@@ -151,6 +172,43 @@ export function createTenancy(connect, { role = false, maxOrgPools = 16, name = 
     },
 
     end,
+  };
+}
+
+/**
+ * On a new install the Studio may create the tenant role after this process has
+ * started. Keeps looking, and switches every connection to it once it is there.
+ * Returns a function that stops looking.
+ */
+export function enforceRoleWhenReady(tenancy, { everyMs = 5000, log = console.log } = {}) {
+  let timer;
+  let stopped = false;
+
+  const look = async () => {
+    if (await tenantRoleUsable(tenancy.system)) {
+      if (!stopped) {
+        tenancy.enforceRole();
+        log(`The ${TENANT_ROLE} role is ready: every connection now uses it.`);
+      }
+
+      return;
+    }
+
+    schedule();
+  };
+
+  const schedule = () => {
+    if (!stopped) {
+      timer = setTimeout(look, everyMs);
+      timer.unref();
+    }
+  };
+
+  schedule();
+
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
   };
 }
 
