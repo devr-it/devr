@@ -1,0 +1,85 @@
+/* The draggable strip above the Studio. macOS: centered, room for traffic lights. Windows: left aligned with a
+   menu button, room on the right for the caption buttons (titleBarOverlay). */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+.strip {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+}
+
+body[data-platform='win32'] .strip,
+body[data-platform='linux'] .strip {
+  height: 40px;
+  justify-content: flex-start;
+  padding: 0 150px 0 6px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.title .mark {
+  width: 16px;
+  height: 16px;
+}
+
+.wordmark {
+  font-size: 13.5px;
+}
+
+.host {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.host:not(:empty)::before {
+  content: '·';
+  margin-right: 7px;
+}
+
+.menu {
+  display: none;
+  -webkit-app-region: no-drag;
+  width: 32px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin-right: 6px;
+}
+
+.menu:hover {
+  background: var(--line);
+}
+
+.menu span {
+  width: 13px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+body[data-platform='win32'] .menu,
+body[data-platform='linux'] .menu {
+  display: flex;
+}

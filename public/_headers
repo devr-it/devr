@@ -1,0 +1,3 @@
+# Cloudflare static hosting: scripts and styles must match the embedder policy of the pages that load them.
+/assets/*
+  Cross-Origin-Embedder-Policy: credentialless

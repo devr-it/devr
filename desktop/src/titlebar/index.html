@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Devr</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="titlebar.css" />
+  </head>
+  <body>
+    <div class="strip">
+      <button class="menu" id="menu" type="button" aria-label="Menu" title="Menu">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="title">
+        <img class="mark" src="../logo.svg" alt="" width="16" height="16" />
+        <span class="wordmark">devr</span>
+        <span class="host" id="host"></span>
+      </div>
+    </div>
+    <script src="titlebar.js"></script>
+  </body>
+</html>

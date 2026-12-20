@@ -1,0 +1,29 @@
+# Installed or built
+node_modules/
+.react-router/
+.wrangler/
+.cache/
+/build/
+dist/
+/_worker.bundle
+vite.*.timestamp-*
+
+# Secrets and settings of this machine
+.env
+.env.local
+.dev.vars
+*.vars
+*.local
+
+# Test output
+/playwright-report/
+/test-results*
+coverage/
+
+# Editors, systems and agents
+.DS_Store
+/.idea/
+/.vscode/
+*.sw?
+*.log
+.claude/worktrees/

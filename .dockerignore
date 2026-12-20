@@ -1,0 +1,18 @@
+# Never in an image: history, secrets, local state, anything the build makes itself.
+.git
+.github
+.husky
+.env
+.env.*
+*.local
+
+**/node_modules
+**/.cache
+**/build
+**/dist
+**/*.log
+**/.DS_Store
+
+# Only for people reading the repository.
+*.md
+!icons/README.md

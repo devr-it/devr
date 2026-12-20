@@ -1,0 +1,7 @@
+# Text is stored and checked out with LF, whatever the machine's own setting.
+* text=auto eol=lf
+
+# Except what only Windows runs.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

@@ -1,0 +1,12 @@
+/*
+ * Highlighted code: shiki paints its theme background inline on the <pre>, and
+ * the Studio swaps in its own code surface. Inside a run of actions the
+ * actions surface applies; everywhere else, the message one.
+ */
+.actions {
+  --code-surface: var(--devr-elements-actions-code-background);
+}
+
+.shiki {
+  background-color: var(--code-surface, var(--devr-elements-messages-code-background)) !important;
+}

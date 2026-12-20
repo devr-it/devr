@@ -1,0 +1,71 @@
+@use 'sass:map';
+@use '../z-index';
+
+/*
+ * Toasts: one quiet card for every kind of message, bottom right on wide
+ * screens and full width along the bottom on phones. Where react-toastify
+ * reads a custom property the look is set through it (toasts use its light
+ * theme); the rest overrides its rules, which load before this sheet.
+ */
+.Toastify__toast-container {
+  --toastify-toast-width: 380px;
+  --toastify-toast-min-height: 0;
+  --toastify-toast-padding: 12px 12px 12px 14px;
+  --toastify-toast-shadow: var(--studio-shadow-lg);
+  --toastify-font-family: var(--studio-font);
+  --toastify-color-light: var(--devr-elements-bg-depth-1);
+  --toastify-text-color-light: var(--devr-elements-textPrimary);
+
+  z-index: map.get(z-index.$layers, toast);
+  padding: 0;
+
+  @media (max-width: 480px) {
+    inset: auto 12px 12px;
+    width: auto;
+  }
+}
+
+// Kept as plain declarations: the library's phone layout resets these on the toast itself.
+.Toastify__toast {
+  gap: 2px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+  border: 1px solid var(--devr-elements-borderColor);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+}
+
+.Toastify__toast-body {
+  align-items: flex-start;
+  margin: 0;
+  padding: 0;
+}
+
+.Toastify__toast-icon {
+  width: 20px;
+  margin-top: 0;
+  margin-inline-end: 10px;
+}
+
+// The Studio renders its own close button (root.tsx); the library pins it to the top right corner.
+.Toastify__close-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  align-self: flex-start;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--devr-elements-textTertiary);
+  opacity: 1;
+  transition-property: background-color, color;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+
+  &:hover {
+    background-color: var(--devr-elements-bg-depth-3);
+    color: var(--devr-elements-textPrimary);
+  }
+}

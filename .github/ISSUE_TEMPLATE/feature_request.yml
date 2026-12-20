@@ -1,0 +1,44 @@
+name: I wish Devr could...
+description: Suggest something new, or a better way to do something.
+labels: ['idea']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job you want done, not the solution. Who is it for, and what gets in the way today?
+      placeholder: Our office managers want to build a booking app, but they get stuck when Publish asks about hosting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea, if you have one. Rough is fine.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Building (chat, brief, preview)
+        - Publishing or hosting
+        - A new hosting, database or files provider
+        - Published apps (sign-in, data, files)
+        - Team, setup and keys
+        - Library (design systems, skills)
+        - Desktop app
+        - Something else
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Want to build it?
+      options:
+        - label: I'd like to work on this (for a new provider, see "Adding a hosting provider" in CONTRIBUTING.md)
+          required: false

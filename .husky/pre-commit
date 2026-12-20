@@ -1,0 +1,11 @@
+#!/bin/sh
+# Types and lint must pass before a commit. CI runs the tests.
+set -e
+
+# Git apps start hooks without the shell profile, so pnpm may only be reachable through nvm.
+if ! command -v pnpm >/dev/null 2>&1 && [ -s "$HOME/.nvm/nvm.sh" ]; then
+  . "$HOME/.nvm/nvm.sh"
+fi
+
+pnpm typecheck
+pnpm lint

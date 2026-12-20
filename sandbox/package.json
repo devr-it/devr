@@ -1,0 +1,12 @@
+{
+  "name": "devr-sandbox",
+  "private": true,
+  "type": "module",
+  "description": "Devr Sandboxes: the agent inside each project container and the runner that manages them.",
+  "scripts": {
+    "test": "node --test agent/*.test.mjs runner/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

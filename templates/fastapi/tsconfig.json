@@ -1,0 +1,17 @@
+{
+  // Type-check only (the build script runs it with --noEmit): Vite builds the
+  // web app; the API itself is Python.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "module": "Preserve",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "vite.config.ts", "devr-loc.ts"]
+}

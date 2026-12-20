@@ -1,0 +1,16 @@
+{
+  "name": "devr-worker",
+  "private": true,
+  "type": "module",
+  "description": "Runs Devr's background jobs: own hosting, repositories and deployments for published apps",
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "postgres": "^4.3.0"
+  }
+}

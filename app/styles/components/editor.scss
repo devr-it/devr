@@ -1,0 +1,236 @@
+/*
+ * Code editor colours.
+ *
+ * The CodeMirror theme (app/components/editor/codemirror/cm-theme.ts) only
+ * reads `--cm-*` variables. Each one resolves to an optional
+ * `--devr-elements-editor-*` override and otherwise to a default built from
+ * the general design tokens. Light and dark themes set the overrides below.
+ */
+
+@use 'sass:list';
+
+$caret-width: 2px;
+
+// cm variable => (override variable without the `--devr-elements-editor-` prefix, default).
+// Literal colours are quoted so Sass passes them through untouched.
+$editor-variables: (
+  // Canvas
+  'backgroundColor': (
+    'backgroundColor',
+    var(--devr-elements-bg-depth-1),
+  ),
+  'textColor': (
+    'textColor',
+    var(--devr-elements-textPrimary),
+  ),
+
+  // Line numbers and fold markers
+  'gutter-backgroundColor': (
+    'gutter-backgroundColor',
+    var(--cm-backgroundColor),
+  ),
+  'gutter-textColor': (
+    'gutter-textColor',
+    var(--devr-elements-textSecondary),
+  ),
+  'gutter-activeLineTextColor': (
+    'gutter-activeLineTextColor',
+    var(--cm-gutter-textColor),
+  ),
+  'foldGutter-textColor': (
+    'foldGutter-textColor',
+    var(--cm-gutter-textColor),
+  ),
+  'foldGutter-textColorHover': (
+    'foldGutter-textColorHover',
+    var(--cm-gutter-textColor),
+  ),
+
+  // Current line, caret and bracket matching
+  'activeLineBackgroundColor': (
+    'activeLineBackgroundColor',
+    'rgb(224 231 235 / 30%)',
+  ),
+  'cursor-backgroundColor': (
+    'cursorColor',
+    var(--devr-elements-textSecondary),
+  ),
+  'matching-bracket': (
+    'matchingBracketBackgroundColor',
+    'rgb(50 140 130 / 0.3)',
+  ),
+
+  // Selection, with and without focus
+  'selection-backgroundColorFocused': (
+    'selection-backgroundColor',
+    '#42b4ff',
+  ),
+  'selection-backgroundOpacityFocused': (
+    'selection-backgroundOpacity',
+    0.3,
+  ),
+  'selection-backgroundColorBlured': (
+    'selection-inactiveBackgroundColor',
+    '#c9e9ff',
+  ),
+  'selection-backgroundOpacityBlured': (
+    'selection-inactiveBackgroundOpacity',
+    0.3,
+  ),
+
+  // Panels (search bar and friends)
+  'panels-borderColor': (
+    'panels-borderColor',
+    var(--devr-elements-borderColor),
+  ),
+
+  // Search panel
+  'search-backgroundColor': (
+    'search-backgroundColor',
+    var(--cm-backgroundColor),
+  ),
+  'search-textColor': (
+    'search-textColor',
+    var(--devr-elements-textSecondary),
+  ),
+  'search-closeButton-backgroundColor': (
+    'search-closeButton-backgroundColor',
+    transparent,
+  ),
+  'search-closeButton-backgroundColorHover': (
+    'search-closeButton-backgroundColorHover',
+    var(--devr-elements-item-backgroundActive),
+  ),
+  'search-closeButton-textColor': (
+    'search-closeButton-textColor',
+    var(--devr-elements-item-contentDefault),
+  ),
+  'search-closeButton-textColorHover': (
+    'search-closeButton-textColorHover',
+    var(--devr-elements-item-contentActive),
+  ),
+  'search-button-backgroundColor': (
+    'search-button-backgroundColor',
+    var(--devr-elements-item-backgroundDefault),
+  ),
+  'search-button-backgroundColorHover': (
+    'search-button-backgroundColorHover',
+    var(--devr-elements-item-backgroundActive),
+  ),
+  'search-button-textColor': (
+    'search-button-textColor',
+    var(--devr-elements-textSecondary),
+  ),
+  'search-button-textColorHover': (
+    'search-button-textColorHover',
+    var(--devr-elements-textPrimary),
+  ),
+  'search-button-borderColor': (
+    'search-button-borderColor',
+    transparent,
+  ),
+  'search-button-borderColorHover': (
+    'search-button-borderColorHover',
+    transparent,
+  ),
+  'search-button-borderColorFocused': (
+    'search-button-borderColorFocused',
+    var(--devr-elements-borderColorActive),
+  ),
+  'search-input-backgroundColor': (
+    'search-input-backgroundColor',
+    transparent,
+  ),
+  'search-input-textColor': (
+    'search-input-textColor',
+    var(--devr-elements-textPrimary),
+  ),
+  'search-input-borderColor': (
+    'search-input-borderColor',
+    var(--devr-elements-borderColor),
+  ),
+  'search-input-borderColorFocused': (
+    'search-input-borderColorFocused',
+    var(--devr-elements-borderColorActive),
+  ),
+  'searchMatch-backgroundColor': (
+    'searchMatch-backgroundColor',
+    'rgba(234, 92, 0, 0.33)',
+  ),
+
+  // Autocomplete and hover tooltips
+  'tooltip-backgroundColor': (
+    'tooltip-backgroundColor',
+    var(--cm-backgroundColor),
+  ),
+  'tooltip-textColor': (
+    'tooltip-textColor',
+    var(--devr-elements-textPrimary),
+  ),
+  'tooltip-backgroundColorSelected': (
+    'tooltip-backgroundColorSelected',
+    'rgb(var(--sy-accent-500) / 0.3)',
+  ),
+  'tooltip-textColorSelected': (
+    'tooltip-textColorSelected',
+    var(--devr-elements-textPrimary),
+  ),
+  'tooltip-borderColor': (
+    'tooltip-borderColor',
+    var(--devr-elements-borderColor),
+  ),
+);
+
+:root {
+  @each $name, $source in $editor-variables {
+    $override: list.nth($source, 1);
+    $default: list.nth($source, 2);
+
+    --cm-#{$name}: var(--devr-elements-editor-#{$override}, #{$default});
+  }
+
+  // The caret width is fixed, not themeable.
+  --cm-cursor-width: #{$caret-width};
+}
+
+// Per-theme overrides, keyed by the name after `--devr-elements-editor-`.
+$light-overrides: (
+  'gutter-textColor': '#237893',
+  'gutter-activeLineTextColor': 'var(--devr-elements-textPrimary)',
+  'foldGutter-textColorHover': 'var(--devr-elements-textPrimary)',
+  'activeLineBackgroundColor': 'rgb(50 53 63 / 5%)',
+  'tooltip-backgroundColorSelected': 'rgb(var(--sy-accent-500) / 0.2)',
+);
+
+$dark-overrides: (
+  'gutter-textColor': 'var(--devr-elements-textTertiary)',
+  'gutter-activeLineTextColor': 'var(--devr-elements-textSecondary)',
+  'foldGutter-textColorHover': 'var(--devr-elements-textPrimary)',
+  'activeLineBackgroundColor': 'rgb(50 53 63 / 50%)',
+  'matchingBracketBackgroundColor': 'rgba(66, 180, 255, 0.3)',
+  'selection-inactiveBackgroundOpacity': '0.3',
+);
+
+@mixin editor-overrides($values) {
+  @each $key, $value in $values {
+    --devr-elements-editor-#{$key}: #{$value};
+  }
+}
+
+html[data-theme='light'] {
+  @include editor-overrides($light-overrides);
+
+  // Search buttons use palette tokens, resolved by UnoCSS.
+  --devr-elements-editor-search-button-backgroundColor: theme('colors.gray.100');
+  --devr-elements-editor-search-button-backgroundColorHover: theme('colors.alpha.gray.10');
+}
+
+html[data-theme='dark'] {
+  // The dark editor sits one step deeper than the surrounding panels.
+  --cm-backgroundColor: var(--devr-elements-bg-depth-2);
+
+  @include editor-overrides($dark-overrides);
+
+  --devr-elements-editor-search-button-backgroundColor: theme('colors.gray.800');
+  --devr-elements-editor-search-button-backgroundColorHover: theme('colors.alpha.white.10');
+}

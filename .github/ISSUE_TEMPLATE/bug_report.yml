@@ -1,0 +1,86 @@
+name: Something is broken
+description: Devr did something wrong, or did not do what it should.
+labels: ['bug', 'needs triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. You don't need to be technical to file this; describe what you saw in your own words.
+        Found a security problem? Please don't file it here. See [SECURITY.md](https://github.com/devr-it/devr/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: I asked for "a leave tracker", pressed Publish, and the button kept spinning for 10 minutes.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      description: The steps, one per line. The prompt you typed helps a lot.
+      placeholder: |
+        1. Open the Studio
+        2. Type "..."
+        3. Press Publish
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Open **Settings → Help**, press **Copy diagnostics** and paste it here. It is a short block starting with
+        "Devr diagnostics": your version and commit, browser, Studio address, whether the database, app host and
+        worker answer, and which AI services have a key (yes or no). Admins' copies also list connectors, hosting
+        connections and the last server errors with secrets removed. It never contains your keys.
+        Can't open the Studio at all? Tell us the Devr version (or commit), and paste the last lines of
+        `docker compose logs --tail 50 studio apphost worker` after removing anything private.
+      placeholder: |
+        ### Devr diagnostics
+
+        - Version: 1.0.4 (commit abc123def456)
+        ...
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is Devr installed?
+      options:
+        - Docker (install.sh or docker compose)
+        - Railway
+        - From source (pnpm run dev)
+        - Desktop app
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Building (chat, brief, preview)
+        - Publishing or hosting
+        - A published app (sign-in, data, files)
+        - Setup, keys or team
+        - Desktop app
+        - Install
+        - Not sure
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag images here if you have them.
+    validations:
+      required: false

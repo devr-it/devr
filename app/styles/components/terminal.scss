@@ -1,0 +1,19 @@
+$terminal-surface: var(--devr-elements-terminal-backgroundColor);
+
+/*
+ * The terminal takes the theme's colours. xterm's own stylesheet loads after
+ * ours and paints its inner layers black, so those selectors start at `html`
+ * to outrank it.
+ */
+.xterm {
+  padding: 1rem;
+}
+
+.xterm,
+html .xterm :is(.xterm-viewport, .composition-view) {
+  background-color: $terminal-surface;
+}
+
+html .xterm .composition-view {
+  color: var(--devr-elements-terminal-textColor);
+}

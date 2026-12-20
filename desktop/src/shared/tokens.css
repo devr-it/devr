@@ -1,0 +1,119 @@
+/* Devr desktop design tokens: calm, Apple-like, light and dark. */
+:root {
+  color-scheme: light dark;
+  --clay: #c8471f;
+  --clay-hover: #b23e1a;
+  --ink: #16171d;
+  --paper: #f7f4f1;
+
+  --bg: var(--paper);
+  --surface: #ffffff;
+  --text: var(--ink);
+  --muted: #6b6c73;
+  --line: rgba(22, 23, 29, 0.1);
+  --line-strong: rgba(22, 23, 29, 0.18);
+  --focus: rgba(200, 71, 31, 0.35);
+  --ok: #2f7d4f;
+  --warn: #9a6200;
+  --error: #b3261e;
+
+  --radius: 10px;
+  --radius-lg: 14px;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui,
+    sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--ink);
+    --surface: #1f2028;
+    --text: #f3f1ee;
+    --muted: #9c9ca5;
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --focus: rgba(232, 112, 74, 0.45);
+    --ok: #6cc28f;
+    --warn: #e0a84a;
+    --error: #ff8a80;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.mark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The mark is an ink tile with paper bricks; inverted in dark mode. */
+  .mark {
+    filter: invert(1);
+  }
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+button {
+  font: inherit;
+  cursor: default;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-weight: 500;
+  min-height: 30px;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn.primary {
+  background: var(--clay);
+  border-color: var(--clay);
+  color: #fff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--clay-hover);
+  border-color: var(--clay-hover);
+}
+
+.btn.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.btn:focus-visible,
+input:focus-visible,
+.option:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus);
+}

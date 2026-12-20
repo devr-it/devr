@@ -1,0 +1,233 @@
+/*
+ * Soft, slowly drifting colour blobs across the top of the viewport.
+ *
+ * Colours come from --primary-color, --secondary-color and --accent-color
+ * (app/styles/index.scss). Blobs screen-blend on dark backgrounds and
+ * multiply on light ones so they read as light in both themes.
+ */
+
+@use 'sass:list';
+@use 'sass:map';
+
+// Screen lightens on dark pages, multiply tints on light ones.
+@mixin blend-for-theme($light-opacity: null) {
+  @each $theme, $mode in (dark: screen, light: multiply) {
+    :global(html[data-theme='#{$theme}']) & {
+      mix-blend-mode: $mode;
+
+      @if $theme == light and $light-opacity {
+        opacity: $light-opacity;
+      }
+    }
+  }
+}
+
+// One keyframe of a drift path: the stops it applies at, then the transform functions in order.
+@mixin pose($stops, $moves...) {
+  #{$stops} {
+    transform: list.join($moves, (), $separator: space);
+    @content;
+  }
+}
+
+.field {
+  --glow-primary: radial-gradient(color-mix(in srgb, var(--primary-color), transparent 30%) 0%, transparent 70%);
+  --glow-secondary: radial-gradient(color-mix(in srgb, var(--secondary-color), transparent 30%) 0%, transparent 70%);
+  --glow-accent: radial-gradient(color-mix(in srgb, var(--accent-color), transparent 30%) 0%, transparent 70%);
+
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: field-appear 1.5s ease-out;
+
+  @include blend-for-theme;
+}
+
+.ray {
+  position: absolute;
+  border-radius: 100%;
+
+  // Multiply darkens quickly, so blobs are fainter in the light theme.
+  @include blend-for-theme(0.4);
+}
+
+/*
+ * One entry per blob: size, starting position, colour, blur, opacity and the
+ * length of its drift cycle. `angle` is the resting rotation (null for none);
+ * each blob's drift path is its own keyframes block further down.
+ */
+$rays: (
+  1: (
+    w: 600px,
+    h: 800px,
+    top: -500px,
+    left: -100px,
+    glow: primary,
+    angle: 65deg,
+    blur: 80px,
+    alpha: 0.6,
+    cycle: 15s,
+  ),
+  2: (
+    w: 400px,
+    h: 600px,
+    top: -300px,
+    left: 200px,
+    glow: secondary,
+    angle: -30deg,
+    blur: 60px,
+    alpha: 0.6,
+    cycle: 18s,
+  ),
+  3: (
+    w: 500px,
+    h: 400px,
+    top: -320px,
+    left: 500px,
+    glow: accent,
+    angle: null,
+    blur: 65px,
+    alpha: 0.5,
+    cycle: 20s,
+  ),
+  4: (
+    w: 400px,
+    h: 450px,
+    top: -350px,
+    left: 800px,
+    glow: secondary,
+    angle: null,
+    blur: 55px,
+    alpha: 0.55,
+    cycle: 17s,
+  ),
+  5: (
+    w: 350px,
+    h: 500px,
+    top: -250px,
+    left: 1000px,
+    glow: primary,
+    angle: -45deg,
+    blur: 45px,
+    alpha: 0.6,
+    cycle: 16s,
+  ),
+  6: (
+    w: 300px,
+    h: 700px,
+    top: -400px,
+    left: 600px,
+    glow: accent,
+    angle: 75deg,
+    blur: 75px,
+    alpha: 0.45,
+    cycle: 19s,
+  ),
+  7: (
+    w: 450px,
+    h: 600px,
+    top: -450px,
+    left: 350px,
+    glow: primary,
+    angle: 45deg,
+    blur: 65px,
+    alpha: 0.55,
+    cycle: 21s,
+  ),
+  8: (
+    w: 380px,
+    h: 550px,
+    top: -380px,
+    left: 750px,
+    glow: secondary,
+    angle: -60deg,
+    blur: 58px,
+    alpha: 0.6,
+    cycle: 14s,
+  ),
+);
+
+@each $index, $ray in $rays {
+  .ray#{$index} {
+    top: map.get($ray, top);
+    left: map.get($ray, left);
+    width: map.get($ray, w);
+    height: map.get($ray, h);
+    background: var(--glow-#{map.get($ray, glow)});
+    filter: blur(map.get($ray, blur));
+    opacity: map.get($ray, alpha);
+    animation: drift-#{$index} map.get($ray, cycle) infinite ease-in-out;
+
+    @if map.get($ray, angle) {
+      transform: rotate(map.get($ray, angle));
+    }
+  }
+}
+
+/* Drift paths ------------------------------------------------------------ */
+
+@keyframes drift-1 {
+  @include pose('0%, 100%', rotate(65deg), translate(0, 0));
+  @include pose('25%', rotate(70deg), translate(30px, 20px));
+  @include pose('50%', rotate(60deg), translate(-20px, 40px));
+  @include pose('75%', rotate(68deg), translate(-40px, 10px));
+}
+
+@keyframes drift-2 {
+  @include pose('0%, 100%', rotate(-30deg), scale(1));
+  @include pose('33%', rotate(-25deg), scale(1.1));
+  @include pose('66%', rotate(-35deg), scale(0.95));
+}
+
+@keyframes drift-3 {
+  @include pose('0%, 100%', translate(0, 0), rotate(0deg));
+  @include pose('25%', translate(40px, 20px), rotate(5deg));
+  @include pose('75%', translate(-30px, 40px), rotate(-5deg));
+}
+
+@keyframes drift-4 {
+  @include pose('0%, 100%', scale(1), rotate(0deg));
+  @include pose('50%', scale(1.15), rotate(10deg));
+}
+
+@keyframes drift-5 {
+  @include pose('0%, 100%', rotate(-45deg), translate(0, 0));
+  @include pose('33%', rotate(-40deg), translate(25px, -20px));
+  @include pose('66%', rotate(-50deg), translate(-25px, 20px));
+}
+
+// This blob also breathes: blur and size pulse together.
+@keyframes drift-6 {
+  @include pose('0%, 100%', rotate(75deg), scale(1)) {
+    filter: blur(75px);
+  }
+  @include pose('50%', rotate(85deg), scale(1.1)) {
+    filter: blur(65px);
+  }
+}
+
+@keyframes drift-7 {
+  @include pose('0%, 100%', rotate(45deg), translate(0, 0)) {
+    opacity: 0.55;
+  }
+  @include pose('50%', rotate(40deg), translate(-30px, 30px)) {
+    opacity: 0.65;
+  }
+}
+
+@keyframes drift-8 {
+  @include pose('0%, 100%', rotate(-60deg), scale(1));
+  @include pose('25%', rotate(-55deg), scale(1.05));
+  @include pose('75%', rotate(-65deg), scale(0.95));
+}
+
+@keyframes field-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

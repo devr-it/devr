@@ -1,0 +1,17 @@
+// Stacking order of the app chrome, from the top down. Each name becomes a `.z-<name>` class.
+$layers: (
+  toast: 1000,
+  max: 999,
+  logo: 998,
+  file-tree-breadcrumb: 998,
+  port-dropdown: 996,
+  iframe-overlay: 995,
+  workbench: 3,
+  prompt: 2,
+);
+
+@each $name, $level in $layers {
+  .z-#{$name} {
+    z-index: $level;
+  }
+}
