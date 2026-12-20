@@ -81,11 +81,13 @@ function readPackageVersion(): string {
  * Production is served by `vite preview` (see the Dockerfile), which refuses
  * requests whose Host header it does not know. Accept the platform's public
  * domain, PUBLIC_HOST and anything in the comma-separated ALLOWED_HOSTS. Each
- * may be written as a bare name or a full address.
+ * may be written as a bare name or a full address. Railway's health check calls
+ * with a name of its own.
  */
 function previewHosts(): string[] | undefined {
   const hosts = [
     process.env.RAILWAY_PUBLIC_DOMAIN,
+    process.env.RAILWAY_ENVIRONMENT_ID && 'healthcheck.railway.app',
     process.env.PUBLIC_HOST,
     ...(process.env.ALLOWED_HOSTS ?? '').split(','),
   ]
