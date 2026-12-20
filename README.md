@@ -205,6 +205,16 @@ existing ones), starts everything and prints the address and a one-time setup co
 2. 🔑 **Paste an AI key** (OpenRouter recommended; Anthropic and OpenAI work directly too) and press **Test key**.
 3. ✍️ **Describe an app**, watch it build, press **Publish**. Published apps live at http://localhost:8080.
 
+### Or deploy it on Railway
+
+No server or terminal needed. You pay Railway for hosting.
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/devr?utm_medium=integration&utm_source=button&utm_campaign=devr)
+
+When all the services are running, open the **studio** service in Railway, copy `SETUP_CODE` from its **Variables**, then
+open the studio's public address and create the admin account with it. More in
+[TEAM_MODE.md → Deploy on Railway](TEAM_MODE.md#deploy-on-railway).
+
 <details>
 <summary><b>More install options</b></summary>
 
@@ -213,7 +223,6 @@ existing ones), starts everything and prints the address and a one-time setup co
 - **Already have the source?** Run `./install.sh` inside it, or `docker compose up -d --build` once `.env` exists.
 - **Connect people's tools** (Google Sheets, Slack, ...): `./install.sh --with-connections` also runs Nango. See
   [Connect people's tools](TEAM_MODE.md#connect-peoples-tools).
-- **Railway:** follow [TEAM_MODE.md → Deploy on Railway](TEAM_MODE.md#deploy-on-railway).
 - **Day to day:** `docker compose stop`, `docker compose up -d`, `docker compose logs -f`.
 
 Keys you save in the browser are encrypted in your database with `TEAM_SECRET_KEY`; keep `.env` safe.

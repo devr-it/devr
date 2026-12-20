@@ -289,6 +289,15 @@ Open http://localhost:5173 and finish setup in the browser. Keep the same `TEAM_
 
 ## Deploy on Railway
 
+**The quick way:** the [Devr template](https://railway.com/new/template/devr?utm_medium=integration&utm_source=button&utm_campaign=devr) creates the Studio (`studio`), the app host (`apps`), the worker (`worker`) and Postgres, connected and with new random secrets. Then:
+
+1. Copy `SETUP_CODE` from the **studio** service's Variables, open its public address and create the admin account.
+2. Keep a safe copy of the studio's `TEAM_SECRET_KEY`: it protects the keys saved in Devr.
+3. Don't rename the services: they find each other, and their Dockerfiles, by name.
+4. Your own domain: add it to the studio service, then set the studio's `PUBLIC_HOST` to that name and `STUDIO_URL` on `apps` to its full address.
+
+**By hand:**
+
 The service builds `Dockerfile.railway` (set `RAILWAY_DOCKERFILE_PATH=Dockerfile.railway`). Health check path: `/api/health`.
 
 1. Create a Railway project with a **Postgres** database and a service from this repo.
