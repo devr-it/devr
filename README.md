@@ -153,7 +153,7 @@ your team keeps the code, the data and the choice of AI.
 
 - **Anthropic, OpenAI, Google, OpenRouter**, or local models through Ollama and LM Studio.
 - **Auto routing.** Strong models where it matters, fast ones where it doesn't.
-- **Prompt caching** reuses over 90% of each request.
+- **Prompt caching.** Each step of a build reuses the earlier ones where the model allows it, so long builds cost less.
 - **Budgets.** Spend tracking, per-build limits and team budgets.
 
 </td>
@@ -171,7 +171,7 @@ your team keeps the code, the data and the choice of AI.
 </table>
 
 <p align="center">
-  <img src="./docs/assets/settings.png" alt="Devr settings" width="880" />
+  <img src="./docs/assets/settings.png" alt="Devr settings: choose your AI service and who pays for it" width="880" />
 </p>
 
 <br />
@@ -202,7 +202,7 @@ That's it. The installer checks Docker, downloads Devr, creates a `.env` with ra
 existing ones), starts everything and prints the address and a one-time setup code. Then:
 
 1. 🌐 **Open** http://localhost:5173 and create the admin account with the setup code.
-2. 🔑 **Paste an AI key** (Anthropic recommended; OpenAI, Google Gemini and OpenRouter work too) and press **Test key**.
+2. 🔑 **Paste an AI key** (OpenRouter recommended; Anthropic and OpenAI work directly too) and press **Test key**.
 3. ✍️ **Describe an app**, watch it build, press **Publish**. Published apps live at http://localhost:8080.
 
 <details>
