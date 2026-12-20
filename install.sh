@@ -121,6 +121,19 @@ command -v curl >/dev/null 2>&1 ||
   fail "curl is needed to tell when Devr has started. Install curl and run this again."
 say "Docker is ready."
 
+# The first build needs about 4 GB. Warn only: swap can make up for less.
+LOW_MEMORY=
+docker_memory_mb="$(docker info --format '{{.MemTotal}}' 2>/dev/null | awk '$1 > 0 { printf "%d", $1 / 1048576 }')"
+if [ -n "$docker_memory_mb" ] && [ "$docker_memory_mb" -lt 3500 ]; then
+  LOW_MEMORY=1
+  say ""
+  say "Warning: Docker has only $docker_memory_mb MB of memory, and building Devr needs about 4 GB."
+  say "If the build stops, give Docker more memory and run this again:"
+  say "  Docker Desktop: Settings, Resources, Memory limit"
+  say "  Colima:         colima stop && colima start --memory 6"
+  say "  Linux server:   use a server with 4 GB of memory, or add swap"
+fi
+
 # ---- Check only: validate what install would use, then stop ---------------
 
 if [ "$CHECK_ONLY" = 1 ]; then
@@ -280,7 +293,12 @@ URL="${URL:-http://localhost:$STUDIO_PORT}"
 # ---- 4. Start --------------------------------------------------------------
 
 step "Building and starting Devr (the first time takes a few minutes)"
-docker compose up -d --build || fail "Docker could not start Devr. The messages above say why."
+if ! docker compose up -d --build; then
+  if [ -n "$LOW_MEMORY" ]; then
+    fail "Docker could not start Devr, most likely because it has only $docker_memory_mb MB of memory. Give it about 4 GB or more (see the warning at the top) and run this again. Your settings are kept."
+  fi
+  fail "Docker could not start Devr. The messages above say why."
+fi
 
 printf 'Waiting for the Studio to answer'
 tries=0

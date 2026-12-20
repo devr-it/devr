@@ -25,6 +25,8 @@ RUN echo '{ "type": "module", "private": true }' > package.json \
 
 COPY worker/lib.mjs worker/main.mjs worker/
 
+# Readable by the node user even when the source was downloaded with a strict umask.
+RUN chmod -R a+rX /app
 USER node
 ENV PORT=8080
 EXPOSE 8080
