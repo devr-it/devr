@@ -74,6 +74,25 @@ describe('cachedStepPreparation', () => {
     });
   });
 
+  it('closes with the guidance, after the cached part, for Claude through OpenRouter', async () => {
+    const prepare = cachedStepPreparation({
+      strategy: 'openrouter-claude',
+      historyIndex: 1,
+      modelName: 'anthropic/claude-opus-5.5',
+      forward: () => ({ stepGuidance: 'Run the checks next.', instructions: 'replaced' }),
+    });
+
+    const settings = await prepare({ stepNumber: 1, messages: laterStep });
+    const note = settings.messages?.at(-1);
+
+    expect(settings).not.toHaveProperty('instructions');
+    expect(settings.messages).toHaveLength(laterStep.length + 1);
+    expect(note?.role).toBe('user');
+    expect(note?.content).toContain('Run the checks next.');
+    expect(note?.content).toContain('not from the person');
+    expect(hasMarker(note as never)).toBe(false);
+  });
+
   it('keeps the instructions and drops the guidance text for other services', async () => {
     const prepare = cachedStepPreparation({
       strategy: 'openai',

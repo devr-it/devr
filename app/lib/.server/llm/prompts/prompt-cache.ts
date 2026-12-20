@@ -12,11 +12,10 @@ import { createScopedLogger } from '~/utils/logger';
  *   system 1     the stable core (Devr's rules)        ← breakpoint 1
  *   system 2     long-lived context (team library, project
  *                memory, file context, chat summary)        ← breakpoint 2
- *   system 3     volatile: today's date and local time, and per-step agent
- *                guidance (no breakpoint; only this and later parts are
- *                re-read when it changes)
+ *   system 3     volatile: today's date and local time, fixed for the turn
  *   messages     … history end                              ← breakpoint 3
  *                … newest message of this step              ← breakpoint 4
+ *                per-step agent guidance (see step-preparation.ts)
  *
  * Anthropic (direct) and Claude through OpenRouter take explicit breakpoints
  * (at most 4 per request). OpenAI and other OpenRouter models cache stable
@@ -152,6 +151,42 @@ export function historyEnd(messages: ModelMessage[]): number {
   return -1;
 }
 
+type ToolMessage = Extract<ModelMessage, { role: 'tool' }>;
+
+/**
+ * One breakpoint on a message. OpenRouter copies a tool message's marker to
+ * every result in it, so several calls made at once would go past Claude's
+ * 4-breakpoint limit (a 400); there only the last result is marked.
+ */
+function markMessage(message: ModelMessage, strategy: CacheStrategy): ModelMessage {
+  if (strategy !== 'openrouter-claude' || message.role !== 'tool') {
+    return withMarker(message as ModelMessage & WithProviderOptions, strategy) as ModelMessage;
+  }
+
+  const last = message.content.findLastIndex((part) => part.type === 'tool-result');
+
+  const content = message.content.map((part, index) =>
+    index === last ? withMarker(part as typeof part & WithProviderOptions, strategy) : part,
+  ) as ToolMessage['content'];
+
+  return { ...message, content };
+}
+
+/** Takes this module's markers off a message and, for tool results, off each result. */
+function unmarkMessage(message: ModelMessage, strategy: CacheStrategy): ModelMessage {
+  const cleared = withoutMarker(message as ModelMessage & WithProviderOptions, strategy) as ModelMessage;
+
+  if (cleared.role !== 'tool' || !cleared.content.some((part) => hasMarker(part as WithProviderOptions))) {
+    return cleared;
+  }
+
+  const content = cleared.content.map((part) =>
+    withoutMarker(part as typeof part & WithProviderOptions, strategy),
+  ) as ToolMessage['content'];
+
+  return { ...cleared, content };
+}
+
 /**
  * Message breakpoints: one where the history ends and one on the newest
  * message. Older markers this module placed are removed, so a multi-step agent
@@ -169,8 +204,8 @@ export function markMessages(
   const last = messages.length - 1;
 
   return messages.map((message, index) => {
-    const cleared = withoutMarker(message as ModelMessage & WithProviderOptions, strategy);
-    return (index === last || index === historyIndex ? withMarker(cleared, strategy) : cleared) as ModelMessage;
+    const cleared = unmarkMessage(message, strategy);
+    return index === last || index === historyIndex ? markMessage(cleared, strategy) : cleared;
   });
 }
 

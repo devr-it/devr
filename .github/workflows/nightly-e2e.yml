@@ -42,6 +42,7 @@ jobs:
       DATABASE_URL: postgres://devr:devr@localhost:5432/devr_nightly
       APP_HOST_URL: http://localhost:8080
       DEVR_E2E_EXPECT_APPHOST: '1'
+      DEVR_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
       DEVR_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4

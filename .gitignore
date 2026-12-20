@@ -16,8 +16,8 @@ vite.*.timestamp-*
 *.local
 
 # Test output
-/playwright-report/
-/test-results*
+playwright-report/
+test-results*
 coverage/
 
 # Editors, systems and agents

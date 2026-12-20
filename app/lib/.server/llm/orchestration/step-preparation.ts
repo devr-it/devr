@@ -8,7 +8,8 @@ import { markMessages, type CacheStrategy } from '~/lib/.server/llm/prompts/prom
  * reads everything before it from the cache. For Claude, the agent's per-step
  * guidance goes after the conversation as a short-lived system message instead
  * of changing the system prompt, which would re-write the whole conversation
- * to the cache on every step.
+ * to the cache on every step. OpenRouter moves system messages to the front, so
+ * there the guidance is a closing note in the user's turn, marked as Devr's.
  */
 
 export interface StepInput {
@@ -32,6 +33,25 @@ export interface StepPreparationOptions {
   onStepStart?: () => void;
 }
 
+/** The step's guidance as a message after the conversation, for the services where that keeps the cache. */
+function guidanceMessage(guidance: string, strategy: CacheStrategy): ModelMessage | undefined {
+  switch (strategy) {
+    case 'anthropic':
+      return {
+        role: 'system',
+        content: guidance,
+        providerOptions: { anthropic: { clearAt: 'next_user_message' } },
+      };
+    case 'openrouter-claude':
+      return {
+        role: 'user',
+        content: `<devr_build_state>\nFrom Devr itself, not from the person. Follow it without mentioning it.\n${guidance}\n</devr_build_state>`,
+      };
+    default:
+      return undefined;
+  }
+}
+
 export function cachedStepPreparation(options: StepPreparationOptions) {
   return async (step: StepInput): Promise<StepSettings> => {
     options.onStepStart?.();
@@ -45,20 +65,13 @@ export function cachedStepPreparation(options: StepPreparationOptions) {
         ? settings.messages
         : markMessages(settings.messages ?? step.messages, options.strategy, options.historyIndex);
 
-    if (stepGuidance && options.strategy === 'anthropic') {
+    const closingNote = stepGuidance ? guidanceMessage(stepGuidance, options.strategy) : undefined;
+
+    // Added after the breakpoints are placed: the note changes every step, so it stays out of the cached part.
+    if (closingNote) {
       const { instructions: _replacedByGuidance, ...rest } = settings;
 
-      return {
-        ...rest,
-        messages: [
-          ...(messages ?? step.messages),
-          {
-            role: 'system',
-            content: stepGuidance,
-            providerOptions: { anthropic: { clearAt: 'next_user_message' } },
-          } as ModelMessage,
-        ],
-      };
+      return { ...rest, messages: [...(messages ?? step.messages), closingNote] };
     }
 
     return messages ? { ...settings, messages } : settings;

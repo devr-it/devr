@@ -120,6 +120,26 @@ describe('message breakpoints', () => {
     expect(marked(out)).toEqual([false, false, true, true]);
   });
 
+  it('moves the marker off earlier tool results in OpenRouter requests', () => {
+    const toolTurn = (...ids: string[]) =>
+      ({
+        role: 'tool',
+        content: ids.map((toolCallId) => ({
+          type: 'tool-result',
+          toolCallId,
+          toolName: 'bb_head',
+          output: { type: 'text', value: toolCallId },
+        })),
+      }) as aiSdk.ModelMessage;
+
+    const first = cache.markMessages([...dialogue, toolTurn('a', 'b')], 'openrouter-claude', 1);
+    expect(marked(first[3].content as unknown[])).toEqual([false, true]);
+
+    const second = cache.markMessages([...first, toolTurn('c')], 'openrouter-claude', 1);
+    expect(marked(second[3].content as unknown[])).toEqual([false, false]);
+    expect(marked(second[4].content as unknown[])).toEqual([true]);
+  });
+
   it('returns the very same array when the strategy has no breakpoints or there are no messages', () => {
     expect(cache.markMessages(dialogue, 'automatic')).toBe(dialogue);
 
@@ -246,9 +266,10 @@ interface Capture {
   clock: string;
   adapter: (fetchImpl: typeof fetch) => unknown;
   reply: () => Response;
+  chat?: unknown[];
 }
 
-async function sendThrough({ service, modelId, clock, adapter, reply }: Capture) {
+async function sendThrough({ service, modelId, clock, adapter, reply, chat = CHAT }: Capture) {
   const sent: any[] = [];
   const lines: string[] = [];
 
@@ -266,7 +287,7 @@ async function sendThrough({ service, modelId, clock, adapter, reply }: Capture)
   }
 
   const streamed = await llmStream.streamText({
-    messages: CHAT,
+    messages: chat as typeof CHAT,
     provider: service,
     model: modelId,
     chatMode: 'build',
@@ -362,6 +383,37 @@ describe('OpenRouter wire format for Claude', () => {
     expect(sysParts.slice(0, 2).map((parts) => parts.at(-1).cache_control)).toEqual([EPHEMERAL, EPHEMERAL]);
     expect(JSON.stringify(sysParts[2])).toContain('It is Thursday');
     expect(JSON.stringify(sysParts[2]).includes('cache_control')).toBe(false);
+  });
+
+  it.each([1, 2, 5])('stays within four breakpoints after %i tool calls made at once', async (calls) => {
+    const routed = 'anthropic/claude-sonnet-4.6';
+
+    const results = Array.from({ length: calls }, (_, index) => ({
+      type: 'tool-bb_head',
+      toolCallId: `call-${index}`,
+      state: 'output-available',
+      input: {},
+      output: { text: `file ${index}` },
+    }));
+
+    const { body } = await sendThrough({
+      service: 'OpenRouter',
+      modelId: routed,
+      clock: CLOCK,
+      adapter: (fetchImpl) => openrouterSdk.createOpenRouter({ apiKey: 'k', fetch: fetchImpl }).chat(routed),
+      reply: () => eventStream(completionFrames(routed, 900)),
+      chat: [...CHAT, { role: 'assistant', parts: [{ type: 'step-start' }, ...results] }],
+    });
+
+    const toolMessages = (body.messages as Array<{ role: string; cache_control?: unknown }>).filter(
+      (message) => message.role === 'tool',
+    );
+
+    expect(JSON.stringify(body).split('"cache_control"')).toHaveLength(4 + 1);
+    expect(toolMessages).toHaveLength(calls);
+    expect(toolMessages.map((message) => Boolean(message.cache_control))).toEqual(
+      results.map((_, index) => index === calls - 1),
+    );
   });
 });
 

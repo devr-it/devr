@@ -1,6 +1,6 @@
 import { useChat } from '@ai-sdk/react';
 import { useStore } from '@nanostores/react';
-import { DefaultChatTransport, type UIMessage } from 'ai';
+import type { UIMessage } from 'ai';
 import { useAnimate } from 'framer-motion';
 import Cookies from 'js-cookie';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
@@ -20,6 +20,7 @@ import {
   withRoutingHeader,
 } from './chat-request';
 import type { ChatSession } from './chat-screen';
+import { openChatTransport } from './chat-transport';
 import {
   asChatMessage,
   BUILD_PLAN_ID_PREFIX,
@@ -83,10 +84,6 @@ const appShowing = () => workbenchStore.previews.get().some((entry) => entry.rea
 function viewOnly() {
   return !canEditProject(projectAccess.get());
 }
-
-/** The chat endpoint; the body is computed per request so it carries the project as it is at send time. */
-const openChatTransport = (requestBody: () => object) =>
-  new DefaultChatTransport<UIMessage>({ api: '/api/chat', body: requestBody });
 
 /**
  * The chat route's root. It waits for the stored conversation, if there is
@@ -206,22 +203,29 @@ function LiveChat(props: LiveChatProps) {
 
   const tag = useCallback((body: string) => withRoutingHeader(body, route.current.model, route.current.provider), []);
 
+  // Shown above the live conversation; the model is sent a short version of it.
+  const archive = useRef(archivedMessages);
+  archive.current = archivedMessages;
+
   // Built when sending, so the project files go along without the chat re-rendering on every edit.
   const [transport] = useState(() =>
-    openChatTransport(() => {
-      const current = settings.requestSettings.current;
-      const attempt = budget.takeServerAttempt();
-      buildTiming.requestSent();
+    openChatTransport({
+      archived: () => archive.current,
+      requestBody: () => {
+        const current = settings.requestSettings.current;
+        const attempt = budget.takeServerAttempt();
+        buildTiming.requestSent();
 
-      return chatRequestBody(current, {
-        autoFixAttempt: attempt,
-        ...libraryForRequest(Boolean(teamDefaultsStore.get())),
-        brief: buildBriefStore.get(),
-        voice: voiceStore.get().active,
-        fasterBuilds: Cookies.get(FASTER_BUILDS_COOKIE) === 'true',
-        projectId: chatId.get(),
-        files: getChatRequestFiles(workbenchStore.files.get(), sendsWholeProject(current)),
-      });
+        return chatRequestBody(current, {
+          autoFixAttempt: attempt,
+          ...libraryForRequest(Boolean(teamDefaultsStore.get())),
+          brief: buildBriefStore.get(),
+          voice: voiceStore.get().active,
+          fasterBuilds: Cookies.get(FASTER_BUILDS_COOKIE) === 'true',
+          projectId: chatId.get(),
+          files: getChatRequestFiles(workbenchStore.files.get(), sendsWholeProject(current)),
+        });
+      },
     }),
   );
 
