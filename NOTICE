@@ -29,5 +29,6 @@ Components worth calling out:
     framework marks in icons/ come from Simple Icons. All of them are
     trademarks of their owners, used only to identify those services.
 
-Starter templates in templates/ are Copyright (c) 2026 Devr under the
-MIT License (see the LICENSE file in each template).
+Starter templates in templates/ are under the MIT License. They build on the
+official starters of Vite, Angular, Astro, Next.js, Expo and SvelteKit; the
+LICENSE file in each template names the copyright holders.
